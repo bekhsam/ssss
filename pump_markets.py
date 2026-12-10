@@ -435,6 +435,14 @@ def _create_ata(payer, mint, program, *, idempotent=True):
     ])
 
 
+def _close_account(account, owner, program):
+    """CloseAccount (opcode 9) returns the account rent to the owner. Valid only
+    for an empty account; the caller adds it when the sale spends the balance."""
+    return Instruction(program, bytes([9]), [AccountMeta(account, False, True),
+                                             AccountMeta(owner, False, True),
+                                             AccountMeta(owner, True, False)])
+
+
 def _token_instruction(opcode, accounts):
     return Instruction(TOKEN, bytes([opcode]),
                        [AccountMeta(address, signer, writable)
@@ -497,8 +505,11 @@ def _pool_instruction(quote, mint, user, side):
     ])
 
 
-async def prepare_native_swap(rpc, mint, user, side, amount, slippage_bps):
+async def prepare_native_swap(rpc, mint, user, side, amount, slippage_bps, *, close_empty=True):
     """Build unsigned exact-input instructions after verifying market and user accounts.
+
+    With ``close_empty``, a sale of the entire token balance also closes the
+    associated token account and returns its rent (about 0.002 SOL) to the user.
 
     This routine does not sign, simulate, or transmit a transaction. The caller
     owns reserve checks, transaction simulation and persistence-before-submit.
@@ -520,11 +531,14 @@ async def prepare_native_swap(rpc, mint, user, side, amount, slippage_bps):
                     or recipient.get('owner') not in (str(ZERO), str(FEES_PROGRAM))):
                 return None
             instructions = []
+            held = 0
             if base_account is None and side == 'buy':
                 instructions.append(_create_ata(user, mint, base_program))
-            elif _vault_amount(base_account, base_program, mint, user) < (amount if side == 'sell' else 0):
+            elif (held := _vault_amount(base_account, base_program, mint, user)) < (amount if side == 'sell' else 0):
                 return None
             instructions.append(_curve_instruction(quote, mint, user, side))
+            if close_empty and side == 'sell' and held == amount:
+                instructions.append(_close_account(base_ata, user, base_program))
             return NativeSwap(quote, tuple(instructions))
 
         quote_ata = associated_account(user, WSOL, TOKEN)
@@ -533,9 +547,10 @@ async def prepare_native_swap(rpc, mint, user, side, amount, slippage_bps):
             rpc, (base_ata, quote_ata, buyback_ata), quote.slot)
         _vault_amount(recipient, TOKEN, WSOL, quote.buyback_wallet)
         instructions = []
+        held = 0
         if base_account is None and side == 'buy':
             instructions.append(_create_ata(user, mint, base_program))
-        elif _vault_amount(base_account, base_program, mint, user) < (amount if side == 'sell' else 0):
+        elif (held := _vault_amount(base_account, base_program, mint, user)) < (amount if side == 'sell' else 0):
             return None
         if quote_account is None:
             # Fails atomically if another actor creates this ATA after discovery.
@@ -551,6 +566,8 @@ async def prepare_native_swap(rpc, mint, user, side, amount, slippage_bps):
             instructions.append(_token_instruction(9, [(quote_ata, False, True),
                                                        (user, False, True),
                                                        (user, True, False)]))
+        if close_empty and side == 'sell' and held == amount:
+            instructions.append(_close_account(base_ata, user, base_program))
         return NativeSwap(quote, tuple(instructions))
     except (NativeMarketError, KeyError, TypeError, ValueError, struct.error):
         return None

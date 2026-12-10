@@ -90,6 +90,7 @@ class BotIntegration(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(os.chdir, cwd)
         environment = patch.dict(os.environ, {
             "MODE": "paper",
+            "PAPER_NETWORK_COSTS": "NO",
             "HELIUS_API_KEY": "test-key-not-a-secret",
             "WALLETS_TO_COPY": SOURCE,
             "COPY_SOL": "0.05",
@@ -130,6 +131,31 @@ class BotIntegration(unittest.IsolatedAsyncioTestCase):
         self.bot.quote = AsyncMock(return_value={"outAmount": "1000"})
         await self.bot.handle(SOURCE, MINT, "buy", time.perf_counter())
         self.bot.quote.assert_awaited_once_with(SOL, MINT, 50_000_000)
+
+    async def test_receipts_settle_at_confirmed_commitment(self):
+        self.pending("confirmed-buy")
+        self.bot.me = WALLET
+        self.bot.rpc = AsyncMock(return_value=receipt(
+            "confirmed-buy", before_tokens=0, after_tokens=1000,
+            before_cash=100_000_000, after_cash=49_990_000))
+        await self.bot.recover()
+        method, params = self.bot.rpc.await_args_list[0].args
+        self.assertEqual((method, params[1]["commitment"]), ("getTransaction", "confirmed"))
+        self.assertEqual(params[1]["maxSupportedTransactionVersion"], 1)
+        self.assertEqual(self.bot.positions[MINT]["remaining"], 1000)
+
+    async def test_paper_fills_pay_live_network_costs(self):
+        self.bot.paper_costs = True
+        self.bot.fee = 100_000
+        await self.open_paper_position()
+        position = self.bot.positions[MINT]
+        self.assertEqual((position["cash"], position["fee_lamports"]), (-50_105_000, 105_000))
+        self.bot.quote = AsyncMock(return_value={"outAmount": "60000000"})
+        await self.bot.exit(MINT, 1000, 0, time.perf_counter())
+        position = self.bot.positions[MINT]
+        self.assertEqual(position["remaining"], 0)
+        self.assertEqual(position["realized_pnl_lamports"], 60_000_000 - 105_000 - 50_105_000)
+        self.assertEqual(position["fee_lamports"], 210_000)
 
     async def test_paper_buy_partial_sell_restart_and_close(self):
         await self.open_paper_position()

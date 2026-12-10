@@ -51,6 +51,7 @@ class FaultScenarios(unittest.IsolatedAsyncioTestCase):
         self.database = Path(temporary.name) / "trading.db"
         settings = patch.dict(os.environ, {
             "MODE": "paper",
+            "PAPER_NETWORK_COSTS": "NO",
             "HELIUS_API_KEY": "simulated",
             "JUP_API_KEY": "simulated",
             "WALLETS_TO_COPY": SOURCE,

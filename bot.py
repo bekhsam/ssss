@@ -19,6 +19,9 @@ load_dotenv()
 SOL='So11111111111111111111111111111111111111112'
 logging.basicConfig(level=logging.INFO,format='%(asctime)s %(message)s')
 log=logging.getLogger('sniper')
+SETTLEMENT_COMMITMENT = os.getenv('SETTLEMENT_COMMITMENT', 'confirmed')
+if SETTLEMENT_COMMITMENT not in ('confirmed', 'finalized'):
+    raise ValueError('SETTLEMENT_COMMITMENT must be confirmed or finalized')
 STABLE_QUOTE_MINTS = {
     'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',  # USDC
     'USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB',  # USD1
@@ -114,6 +117,9 @@ class Bot:
         self.amount = self.sol_setting('COPY_SOL', '0.05')
         self.reserve = self.sol_setting('RESERVE_SOL', '0.03')
         self.native_quotes = os.getenv('NATIVE_PAPER_QUOTES') == 'YES'
+        # Paper fills pay the same per-transaction network costs as live orders:
+        # base signature fee, configured priority fee and the Sender tip.
+        self.paper_costs = os.getenv('PAPER_NETWORK_COSTS', 'YES') == 'YES'
         self.native_live = self.mode == 'live' and os.getenv('NATIVE_LIVE', 'YES') == 'YES'
         self.verify_full_inventory = self.mode == 'live'
         self.prebuy_resale = self.mode == 'live' and os.getenv('PREBUY_RESALE_CHECK','YES') == 'YES'
@@ -386,7 +392,9 @@ class Bot:
             if side == 'buy' and not self.can_buy(source,m,t):
                 return
             proceeds = int(q['outAmount'])
-            self.apply_fill(op, proceeds if side == 'buy' else n, -n if side == 'buy' else proceeds)
+            costs = self.network_costs() if self.paper_costs else 0
+            self.apply_fill(op, proceeds if side == 'buy' else n,
+                            -n - costs if side == 'buy' else proceeds - costs, fee=costs)
             return
         if side == 'buy' and (not self.can_buy(source,m,t) or self.blocked
                               or self.db.execute('SELECT 1 FROM purchased WHERE mint=?',(m,)).fetchone()):
@@ -433,6 +441,10 @@ class Bot:
             self.db.execute('UPDATE pending SET body=? WHERE sig=?', (json.dumps(op), sig))
             self.insert_event(kind='ack', mint=m, side=side, source=source, signature=sig, ack_ms=ms, transport=ack.transport, platform=op['platform'], **self.signal_timings.get(t,{}), **timing)
         log.info('ACK %.1f ms signature=%s', ms, sig)
+
+    def network_costs(self):
+        """Per-transaction lamports beyond the swap: base fee, priority and tip."""
+        return 5000 + self.fee + (self.tip if self.sender else 0)
 
     def buy_paused(self):
         return bool(self.db.execute("SELECT 1 FROM runtime_settings WHERE key='paused' AND value='1'").fetchone())
@@ -502,7 +514,7 @@ class Bot:
                     q = None
                 if q is None:
                     q = await self.quote(mint,SOL,p['remaining'])
-                liquidation = max(0,int(q['otherAmountThreshold'])-self.fee-5000-(self.tip if self.sender else 0))
+                liquidation = max(0,int(q['otherAmountThreshold'])-self.network_costs())
                 price = Fraction(liquidation,p['remaining'])
                 updated = p.copy()
                 units, stage = decision(updated,price,now,self.hold)
@@ -768,7 +780,11 @@ class Bot:
                 if not self.db.execute('SELECT 1 FROM pending WHERE sig=?',(sig,)).fetchone():
                     continue
                 try:
-                    r = await self.rpc('getTransaction',transaction_params(sig))
+                    # Confirmed (supermajority-voted) receipts settle about 13 s before
+                    # finalization, so exits and stops apply while the move is happening.
+                    # A rolled-back fill would surface as an inventory deficit, which
+                    # blocks further trading on that mint.
+                    r = await self.rpc('getTransaction',transaction_params(sig,SETTLEMENT_COMMITMENT))
                     if r is None:
                         height = op.get('last_valid_height')
                         if height is not None and await self.rpc('getBlockHeight',[{'commitment':'finalized'}])>height:
@@ -796,7 +812,7 @@ class Bot:
                 try:
                     await self.recover()
                 except Exception: log.warning('Recovery pending')
-            await asyncio.sleep(5)
+            await asyncio.sleep(1 if self.blocked else 5)
     async def inventory_loop(self):
         while True:
             try:

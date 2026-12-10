@@ -161,7 +161,12 @@ class PumpTest(unittest.IsolatedAsyncioTestCase):
 
         build = await prepare_native_swap(rpc, str(MINT), str(payer), 'sell', 100, 100)
         self.assertIsNotNone(build)
-        trade, = build.instructions
+        trade, close = build.instructions
+        # Selling the whole balance closes the token account and returns its rent.
+        self.assertEqual((close.program_id, close.data), (TOKEN, bytes([9])))
+        self.assertEqual([(meta.pubkey, meta.is_signer, meta.is_writable) for meta in close.accounts],
+                         [(associated_account(payer, MINT, TOKEN), False, True),
+                          (payer, False, True), (payer, True, False)])
         self.assertEqual(trade.program_id, PUMP)
         self.assertEqual(len(trade.accounts), 17)
         self.assertEqual(trade.accounts[8].pubkey, payer)
@@ -190,6 +195,25 @@ class PumpTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(build is not None, accepted)
                 if build:
                     self.assertEqual(build.instructions[-1].accounts[13].pubkey, recipient)
+
+    async def test_partial_sale_keeps_token_account_open(self):
+        payer = Pubkey.new_unique()
+        recipient = Pubkey.new_unique()
+        global_data = bytearray(GLOBAL_DISC.ljust(1104, b'\x00'))
+        global_data[741:773] = bytes(recipient)
+        for held, close_empty, closes in ((101, True, False), (100, False, False), (100, True, True)):
+            with self.subTest(held=held, close_empty=close_empty):
+                state = [(1, [account(PUMP, curve_data()), account(TOKEN, mint_data()),
+                              account(FEES_PROGRAM, fee_data((0, (0, 100, 0)))), account(PUMP, global_data)]),
+                         (2, [account(TOKEN, vault_data(MINT, payer, held)), account(ZERO, b'')])]
+
+                async def rpc(method, params):
+                    slot, values = state.pop(0)
+                    return {'context': {'slot': slot}, 'value': values}
+
+                build = await prepare_native_swap(rpc, str(MINT), str(payer), 'sell', 100, 100,
+                                                  close_empty=close_empty)
+                self.assertEqual(len(build.instructions), 2 if closes else 1)
 
     async def test_native_pool_wraps_and_closes_only_new_wsol_account(self):
         payer = Pubkey.new_unique()

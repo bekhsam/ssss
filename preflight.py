@@ -95,7 +95,10 @@ def configuration_checks(settings, telegram):
             laser_ok = False
         checks.append(Check("LASERSTREAM_ENDPOINT", laser_ok, "adresse TLS Helius et clé valides"))
 
-    for name in ("NATIVE_PAPER_QUOTES", "NATIVE_LIVE", "PREBUY_RESALE_CHECK"):
+    if "SETTLEMENT_COMMITMENT" in settings:
+        checks.append(Check("SETTLEMENT_COMMITMENT", settings["SETTLEMENT_COMMITMENT"] in {"confirmed", "finalized"},
+                            "confirmed ou finalized"))
+    for name in ("NATIVE_PAPER_QUOTES", "NATIVE_LIVE", "PREBUY_RESALE_CHECK", "PAPER_NETWORK_COSTS"):
         if name in settings:
             checks.append(Check(name, settings[name] in {"YES", "NO"}, "YES ou NO"))
 
