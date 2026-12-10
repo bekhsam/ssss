@@ -48,25 +48,39 @@ async def mint_policy(rpc, mint, *, check_resale):
         raise TradeSafetyError('Mint metadata unavailable') from error
 
 
-async def verify_total_token_inventory(rpc, owner, mint, program, expected):
+async def verify_total_token_inventory(rpc, owner, mint, program, expected, *, allow_surplus=False):
+    """Check the wallet's holdings of a mint before an order.
+
+    Buys stay strict. For sells, ``allow_surplus`` tolerates tokens that a third
+    party sent to the wallet (anyone can transfer to an associated account or
+    create a token account owned by the wallet). Only a deficit in the associated
+    account, which the sale spends, blocks the exit.
+    """
     account = associated(owner,mint,program)
     result = await rpc('getTokenAccountsByOwner',[
         owner,{'mint':mint},{'encoding':'jsonParsed','commitment':'confirmed'},
     ])
     units = 0
+    managed = 0
     try:
         for record in result['value']:
             raw = record['account']
             info = raw['data']['parsed']['info']
             amount = int(info['tokenAmount']['amount'])
-            if (info['mint'] != mint or info['owner'] != owner or raw['owner'] != program
-                    or amount < 0 or (amount and (record['pubkey'] != account or info['state'] != 'initialized'))):
+            if info['mint'] != mint or info['owner'] != owner or amount < 0:
+                raise TradeSafetyError('Token inventory response invalid')
+            if record['pubkey'] == account:
+                if raw['owner'] != program or (amount and info['state'] != 'initialized'):
+                    raise TradeSafetyError('Managed token account is frozen or unexpected')
+                managed = amount
+            elif amount and not allow_surplus:
                 raise TradeSafetyError('Personal or frozen token inventory detected')
             units += amount
     except (KeyError,TypeError,ValueError) as error:
         raise TradeSafetyError('Token inventory response invalid') from error
-    if units != expected:
+    if (managed < expected) if allow_surplus else (units != expected):
         raise TradeSafetyError('Managed and total token quantities differ')
+    return managed
 
 
 def check_resale_quote(quote, buy_amount, max_impact_bps, minimum_value_bps, fee_budget):
@@ -129,7 +143,7 @@ async def verify_trade_simulation(rpc, message, owner, mint, program, side, requ
         balance = wallet['lamports']
         initial_tokens = token_units(base_before, mint, owner, program)
         initial_wrapped = token_units(wrap_before, SOL, owner, TOKEN)
-        if initial_tokens != expected_tokens:
+        if initial_tokens < expected_tokens or (side == 'buy' and initial_tokens != expected_tokens):
             raise TradeSafetyError('Managed and wallet token quantities differ')
         fee_result = await rpc('getFeeForMessage', [
             base64.b64encode(to_bytes_versioned(message)).decode(),

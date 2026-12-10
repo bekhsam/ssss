@@ -336,6 +336,30 @@ class BotIntegration(unittest.IsolatedAsyncioTestCase):
         await self.bot.exit(MINT, 200, 1, time.perf_counter())
         self.assertEqual(self.bot.positions[MINT]["remaining"], 800)
 
+    async def test_inventory_surplus_alerts_without_blocking_but_deficit_blocks(self):
+        await self.open_paper_position()
+        self.bot.me = WALLET
+        balance = {"amount": "1500"}
+
+        async def rpc(method, params):
+            self.assertEqual(method, "getTokenAccountsByOwner")
+            if params[1]["programId"] != "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA":
+                return {"value": []}
+            return {"value": [{"account": {"data": {"parsed": {"info": {
+                "mint": MINT, "tokenAmount": balance}}}}}]}
+
+        self.bot.rpc = rpc
+        await self.bot.inventory()
+        await self.bot.inventory()
+        self.assertEqual(self.bot.inventory_mismatches, set())
+        alerts = [json.loads(body) for body, in self.bot.db.execute("SELECT body FROM events")
+                  if json.loads(body).get("error") == "Inventory surplus"]
+        self.assertEqual(len(alerts), 1)
+        self.assertFalse(alerts[0]["blocked"])
+        balance["amount"] = "999"
+        await self.bot.inventory()
+        self.assertEqual(self.bot.inventory_mismatches, {MINT})
+
     async def test_low_wallet_balance_skips_buy(self):
         self.bot.kp = object()
         self.bot.me = WALLET

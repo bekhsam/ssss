@@ -143,6 +143,7 @@ class Bot:
         self.signal_timings = {}
         self.buy_candidates = {}
         self.inventory_healthy = True
+        self.inventory_surplus = set()
         self.blockhash_snapshot = None
         self.wallet_lockfile = None
         if self.me:
@@ -393,7 +394,7 @@ class Bot:
         expected = 0 if side == 'buy' else self.positions[m]['remaining']
         program = await mint_policy(self.rpc,m,check_resale=side=='buy' and self.prebuy_resale)
         if self.verify_full_inventory:
-            await verify_total_token_inventory(self.rpc,self.me,m,program,expected)
+            await verify_total_token_inventory(self.rpc,self.me,m,program,expected,allow_surplus=side=='sell')
         q,msg,expiry = await self.build_trade(m,side,n,program,expected)
         op['platform'] = q.get('platform','Jupiter')
         op['quote_dex_fees'] = q.get('native_fee_estimate') or quote_fee_estimates(q)
@@ -687,10 +688,20 @@ class Bot:
                 balances[info['mint']] += int(info['tokenAmount']['amount'])
         expected = {mint: position['remaining'] for mint, position in self.positions.items()}
         prior_mismatches = self.inventory_mismatches
+        # Only missing tokens block trading. Anyone can send extra units of a held
+        # mint to the wallet; treating that surplus as a mismatch would let a third
+        # party freeze the exit of a position.
         self.inventory_mismatches = {
-            mint for mint, units in expected.items() if not self.pending_mint(mint) and balances[mint] != units
+            mint for mint, units in expected.items() if not self.pending_mint(mint) and balances[mint] < units
         }
+        surplus = {mint for mint, units in expected.items()
+                   if not self.pending_mint(mint) and balances[mint] > units}
+        prior_surplus = self.inventory_surplus
+        self.inventory_surplus = surplus
         with self.db:
+            for mint in surplus - prior_surplus:
+                self.insert_event(kind='alert', mint=mint, error='Inventory surplus',
+                                  expected=expected[mint], actual=balances[mint], blocked=False)
             for mint, units in balances.items():
                 if units and mint not in expected and not self.pending_mint(mint):
                     self.db.execute('INSERT OR IGNORE INTO excluded VALUES (?)', (mint,))

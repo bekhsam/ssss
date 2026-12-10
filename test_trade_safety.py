@@ -98,6 +98,17 @@ class VerifyTradeSimulationTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(TradeSafetyError):
                     await self.verify(rpc)
 
+    async def test_sell_tolerates_surplus_but_buy_stays_strict(self):
+        rpc = simulation_rpc(before_tokens=1500, after_tokens=500, after_cash=100_200_000)
+        check = await self.verify(rpc, side="sell", requested=1000, minimum=100_000, expected=1000)
+        self.assertEqual(check.token_delta, -1000)
+        rpc = simulation_rpc(before_tokens=900, after_tokens=0, after_cash=100_200_000)
+        with self.assertRaisesRegex(TradeSafetyError, "quantities differ"):
+            await self.verify(rpc, side="sell", requested=1000, minimum=100_000, expected=1000)
+        rpc = simulation_rpc(before_tokens=1, after_tokens=1001)
+        with self.assertRaisesRegex(TradeSafetyError, "quantities differ"):
+            await self.verify(rpc)
+
     async def test_mismatched_tracked_balance_stops_before_fee_or_simulation(self):
         rpc = simulation_rpc(before_tokens=1)
         with self.assertRaisesRegex(TradeSafetyError, "quantities differ"):
@@ -178,6 +189,24 @@ class ResalePolicyTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ManagedInventoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_third_party_surplus_does_not_block_exit(self):
+        def record(address, amount, state='initialized'):
+            return {'pubkey':address, 'account':{'owner':TOKEN,'data':{'parsed':{'info':{
+                'mint':MINT,'owner':WALLET,'state':state,'tokenAmount':{'amount':str(amount)},
+            }}}}}
+
+        ata = associated(WALLET,MINT,TOKEN)
+        rpc = AsyncMock(return_value={'value':[record(ata,150), record(str(Pubkey.new_unique()),7)]})
+        self.assertEqual(await verify_total_token_inventory(rpc,WALLET,MINT,TOKEN,100,allow_surplus=True),150)
+        with self.assertRaisesRegex(TradeSafetyError,'Personal or frozen'):
+            await verify_total_token_inventory(rpc,WALLET,MINT,TOKEN,100)
+        rpc.return_value = {'value':[record(ata,99), record(str(Pubkey.new_unique()),50)]}
+        with self.assertRaisesRegex(TradeSafetyError,'quantities differ'):
+            await verify_total_token_inventory(rpc,WALLET,MINT,TOKEN,100,allow_surplus=True)
+        rpc.return_value = {'value':[record(ata,100,'frozen')]}
+        with self.assertRaisesRegex(TradeSafetyError,'frozen'):
+            await verify_total_token_inventory(rpc,WALLET,MINT,TOKEN,100,allow_surplus=True)
+
     async def test_unmanaged_account_of_same_mint_blocks_trade(self):
         def record(address, amount):
             return {'pubkey':address, 'account':{'owner':TOKEN,'data':{'parsed':{'info':{
