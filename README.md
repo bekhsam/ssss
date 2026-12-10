@@ -1,4 +1,6 @@
-# SNIPER PRO V8.0
+# SNIPER PRO V8.1
+
+**V8.1 : trois défauts bloquants trouvés par simulation Mainnet et corrigés. Voir [Corrections V8.1](CORRECTIONS_V8_1.md).**
 
 Version issue de la V7.4. `observe` journalise les signaux et `paper` exécute des transactions simulées à partir de cotations. Le mode par défaut reste `observe`. Le mode `live` peut être activé explicitement sur le VPS pour un essai avec Pump.fun, PumpSwap ou Jupiter, via le RPC Helius et Sender en option. Les validations externes restent ouvertes. 
 
@@ -12,6 +14,8 @@ chmod 600 .env
 # Renseigner Helius et les adresses de suivi dans .env avant le précontrôle.
 .venv/bin/python preflight.py
 .venv/bin/python -m unittest discover -v
+# Contrôle Mainnet en lecture seule des routes natives (aucune clé, aucun envoi) :
+.venv/bin/python mainnet_simulation_check.py --helius
 bash service-install.sh
 systemctl --user start sniper-v8.service
 ```
@@ -50,6 +54,7 @@ La commande vérifie l’intégrité de l’instantané, chiffre vers la clé pu
 
 ## État de validation
 
+- [Corrections V8.1 et preuves Mainnet](CORRECTIONS_V8_1.md)
 - [État de validation et limites](ETAT_VALIDATION.md)
 - [Audit indépendant de production](AUDIT_PRODUCTION_INDEPENDANT.md) et [audit des tests](AUDIT_TESTS.md)
 - [Benchmark](BENCHMARK.md) et [couverture](COUVERTURE.txt)
