@@ -1,0 +1,29 @@
+# Revue indépendante de la version de production
+
+La revue porte sur la copie de travail de production et compare le code aux tests. Les appels Helius, Jupiter, Telegram et Solana étaient simulés dans la suite. Aucun ordre réel, portefeuille de production ou secret utilisateur n’a été utilisé.
+
+## Vérifications exécutées
+
+- La découverte a exécuté 111 cas sur Python 3.12. **110 ont réussi et 1 était désactivé**. Les cas réussis comprennent la mise à mort d’un processus avec un ordre en attente, l’exclusion mutuelle entre processus, les erreurs SQLite injectées pendant le règlement, la reprise après perte d’accusé de réception, les ventes partielles et les opérations Sender simulées.
+- La suite LaserStream avec `LASERSTREAM_LOCAL_GRPC_TEST=1` a réussi cinq cas. Le cas gRPC par socket Unix s’est arrêté avant le démarrage du serveur car le bac à sable a refusé `bind` avec `Operation not permitted`. Les échanges de fixtures protobuf n’établissent pas que le service distant s’abonne ou reçoit les transactions du forfait de production.
+- Le seuil de 200 ms reste sans preuve Mainnet. Les délais produits par les tests sont ceux de services simulés. L’accusé de réception signé, la finalisation et les échecs doivent être comptés séparément lors d’un essai autorisé.
+
+## Exécution et risques résiduels
+
+- La signature suit un contrôle de mint, une construction native ou Jupiter, une simulation non signée et une vérification finale du contexte d’achat. Le compilateur Jupiter vérifie les opérations de tête, le compte payeur, les tables d’adresses et les paramètres de l’ordre. Le contenu de toutes les métadonnées des comptes délégués au programme Jupiter et les effets transitifs de chaque route ne sont pas prouvés par ces contrôles. La simulation examine le payeur et deux ATAs à un instant donné. Valider des messages réellement émis pour les routes utilisées avant une exploitation continue avec un portefeuille financé.
+- Le contrôle de vente vérifie la quantité de jetons, puis compare le flux net simulé au minimum de sortie diminué du plafond de frais. Un petit montant peut donc réussir avec un flux net négatif. Le résultat de simulation ne fixe pas les frais et la rente effectivement débités quand l’état change. Le contrôle de réserve post-opération est explicite pour l’achat. Vérifier la règle souhaitée pour les sorties d’urgence et décrire la borne comme une borne de simulation.
+- Sender et RPC soumettent les mêmes octets. L’accusé ne compte que si les signatures concordent. Un résultat absent conserve l’intention jusqu’au reçu finalisé ou à l’expiration contrôlée. La persistance des octets n’est pas une garantie de renvoi après un arrêt survenu avant le premier envoi. Les tests de reprise prouvent le traitement des reçus et la préservation des quantités dans les cas simulés.
+- Les signaux entrants utilisent l’engagement `processed`. Une transaction du portefeuille suivi peut disparaître sur un fork. Les positions propres utilisent un reçu finalisé. L’historique sert à rattraper les ventes. Un historique tronqué sans borne connue demeure un motif de réconciliation.
+- Le smoke test possède un journal distinct et demande une confirmation interactive avant une soumission. Une reprise sans achat ni position vérifiés doit demeurer distincte d’un aller-retour réussi. Les tests locaux ne constituent aucune preuve que Pump.fun, PumpSwap, Jupiter et Sender ont tous accepté une transaction sur le VPS.
+
+## Installation, état et restauration
+
+La mise à jour vérifie le SHA-256, prépare une version distincte et conserve les chemins d’état en absolu. La restauration préserve l’ancien journal et ses fichiers associés avant remplacement. Une restauration vers un instantané antérieur peut omettre des achats et ventes survenus sur la chaîne après sa capture. Avant de reprendre, comparer signatures, soldes et positions avec la chaîne et conserver toutes les preuves à part. Un chemin de configuration Telegram relatif doit continuer à pointer vers le fichier privé voulu après déplacement du répertoire de service. Les services indépendants partagent le même compte système. Le reporter ouvre le journal en lecture seule au niveau de son code, mais cette restriction n’isole pas les permissions du compte Unix.
+
+## Contre-vérification après corrections
+
+- Une reprise de smoke test sans reçu d’achat vérifié échoue explicitement. La signature d’une vente exige maintenant un flux net simulé positif, avec un seuil `max(1, sortie_minimale - plafond)`. Ce contrôle reste propre au snapshot utilisé. Le reçu finalisé conserve les coûts réellement subis, y compris si un état ultérieur à la simulation change le résultat net.
+- Le contrôle d’inventaire par mint compare les unités du journal au total du portefeuille et rejette un solde non nul en dehors de l’ATA prévue ou dans un compte gelé. La vérification se déroule avant la compilation de l’ordre lorsque cette protection est activée.
+- Une capture publique d’une vente PumpSwap cotée en USDC vérifie la détection du côté vendeur, la lecture de la transaction versionnée et le rapprochement de 125 000 lamports de frais, dont 120 000 de priorité. Elle documente la reconnaissance du signal, sans prouver une soumission ou une vente native par le bot.
+- Le test de mise à jour confirme la conversion de `TG_ENV_PATH` en chemin absolu. La restauration vérifie le mode du snapshot et met les achats en pause. Le moteur doit rester arrêté jusqu’au rapprochement des signatures et soldes réels puisque cette pause laisse les ventes fonctionner.
+- Le dernier lancement indépendant par défaut a atteint 125 cas, dont 124 réussites et une exclusion explicite du transport gRPC par socket. Le transport gRPC local a ensuite réussi lors d’un essai distinct avec permission limitée à l’ouverture du socket. Cette preuve ne couvre pas l’abonnement Helius du VPS.
