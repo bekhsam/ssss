@@ -514,7 +514,10 @@ async def prepare_native_swap(rpc, mint, user, side, amount, slippage_bps):
         if quote.market == 'Pump.fun':
             _, (base_account, recipient) = await _get_accounts(
                 rpc, (base_ata, quote.buyback_wallet), quote.slot)
-            if not recipient or recipient.get('owner') != str(ZERO) or recipient.get('executable'):
+            # Global lists the buyback recipients. They are system wallets or
+            # accounts of the Pump fees program, depending on the deployment.
+            if (not recipient or recipient.get('executable')
+                    or recipient.get('owner') not in (str(ZERO), str(FEES_PROGRAM))):
                 return None
             instructions = []
             if base_account is None and side == 'buy':

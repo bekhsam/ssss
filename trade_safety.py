@@ -13,6 +13,7 @@ TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
 ASSOCIATED = Pubkey.from_string('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
 SOL = 'So11111111111111111111111111111111111111112'
+SYSTEM_PROGRAM = '11111111111111111111111111111111'
 
 
 class TradeSafetyError(RuntimeError):
@@ -80,8 +81,15 @@ def check_resale_quote(quote, buy_amount, max_impact_bps, minimum_value_bps, fee
         raise TradeSafetyError('Insufficient estimated resale liquidity')
 
 
+def is_absent(account):
+    """RPC simulations report closed or never-created accounts as an empty system
+    account with zero lamports instead of null."""
+    return account is None or (account.get('lamports') == 0 and account.get('owner') == SYSTEM_PROGRAM
+                               and not base64.b64decode((account.get('data') or [''])[0] or ''))
+
+
 def token_units(account, mint, owner, program):
-    if account is None:
+    if is_absent(account):
         return 0
     try:
         raw = base64.b64decode(account['data'][0], validate=True)

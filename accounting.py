@@ -77,6 +77,16 @@ def priority_estimate(message):
     instructions = message.get("instructions")
     if not isinstance(instructions, list):
         return None
+    config = message.get("transactionConfig")
+    if config is not None:
+        # SIMD-0385 version 1 messages carry the budget inline. priorityFee is the
+        # total priority fee in lamports, and ComputeBudget instructions are not used.
+        if not isinstance(config, dict):
+            return None
+        if any(isinstance(item, dict) and item.get("programId") == COMPUTE_BUDGET for item in instructions):
+            return None
+        fee = config.get("priorityFee")
+        return 0 if fee is None else unsigned(fee)
     values = {}
     for instruction in instructions:
         if not isinstance(instruction, dict) or not instruction.get("programId"):

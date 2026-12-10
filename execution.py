@@ -8,6 +8,7 @@ LIVE_BUILD_ENABLED = True
 
 DISC = bytes([23, 183, 248, 55, 96, 216, 172, 96])
 SOL = 'So11111111111111111111111111111111111111112'
+MAX_TRANSACTION_VERSION = 1
 
 
 def curve_sell(data, amount, fee_bps=200):
@@ -55,7 +56,9 @@ def transaction_params(signature, commitment='finalized'):
     return [signature, {
         'encoding': 'jsonParsed',
         'commitment': commitment,
-        'maxSupportedTransactionVersion': 0,
+        # Mainnet carries SIMD-0385 version 1 transactions; their jsonParsed
+        # shape matches v0. A lower ceiling makes the RPC reject the request.
+        'maxSupportedTransactionVersion': MAX_TRANSACTION_VERSION,
     }]
 
 

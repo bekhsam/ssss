@@ -170,6 +170,27 @@ class PumpTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(trade.data, bytes([28, 146, 222, 119, 38, 196, 105, 213]) +
                          struct.pack('<QQ', 100, 88))
 
+    async def test_pump_buyback_recipient_owned_by_fee_program_is_accepted(self):
+        # Observed on Mainnet: Global.buyback_fee_recipients are pfee-owned accounts.
+        payer = Pubkey.new_unique()
+        recipient = Pubkey.new_unique()
+        global_data = bytearray(GLOBAL_DISC.ljust(1104, b'\x00'))
+        global_data[741:773] = bytes(recipient)
+        for owner, accepted in ((FEES_PROGRAM, True), (ZERO, True), (TOKEN, False)):
+            with self.subTest(owner=owner):
+                state = [(1, [account(PUMP, curve_data()), account(TOKEN, mint_data()),
+                              account(FEES_PROGRAM, fee_data((0, (0, 100, 0)))), account(PUMP, global_data)]),
+                         (2, [None, account(owner, b'\x00' * 208)])]
+
+                async def rpc(method, params):
+                    slot, values = state.pop(0)
+                    return {'context': {'slot': slot}, 'value': values}
+
+                build = await prepare_native_swap(rpc, str(MINT), str(payer), 'buy', 1_000, 100)
+                self.assertEqual(build is not None, accepted)
+                if build:
+                    self.assertEqual(build.instructions[-1].accounts[13].pubkey, recipient)
+
     async def test_native_pool_wraps_and_closes_only_new_wsol_account(self):
         payer = Pubkey.new_unique()
         recipient = Pubkey.new_unique()

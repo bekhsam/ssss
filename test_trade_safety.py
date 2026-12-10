@@ -30,7 +30,14 @@ def token_account(amount, mint=MINT, *, owner=WALLET, program=TOKEN, state=1):
 
 def simulation_rpc(*, before_tokens=0, after_tokens=1000, before_cash=100_000_000,
                    after_cash=49_995_000, before_wrap=0, after_wrap=0, fee=5000,
-                   after_slot=100, error=None, after_state=1):
+                   after_slot=100, error=None, after_state=1, after_overrides=None):
+    after = [
+        {"lamports": after_cash},
+        None if after_tokens == 0 else token_account(after_tokens, state=after_state),
+        None if after_wrap == 0 else token_account(after_wrap, SOL),
+    ]
+    for index, value in (after_overrides or {}).items():
+        after[index] = value
     return AsyncMock(side_effect=[
         {"context": {"slot": 100}, "value": [
             {"lamports": before_cash},
@@ -40,11 +47,7 @@ def simulation_rpc(*, before_tokens=0, after_tokens=1000, before_cash=100_000_00
         {"value": fee},
         {"context": {"slot": after_slot}, "value": {
             "err": error,
-            "accounts": [
-                {"lamports": after_cash},
-                None if after_tokens == 0 else token_account(after_tokens, state=after_state),
-                None if after_wrap == 0 else token_account(after_wrap, SOL),
-            ],
+            "accounts": after,
         }},
     ])
 
@@ -73,6 +76,27 @@ class VerifyTradeSimulationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(options["accounts"]["addresses"], [
             WALLET, associated(WALLET, MINT, TOKEN), associated(WALLET, SOL, TOKEN),
         ])
+
+    async def test_mainnet_reports_closed_accounts_as_empty_system_accounts(self):
+        # Observed on Mainnet: simulateTransaction returns a closed or never-created
+        # account as {"lamports": 0, "owner": System, "data": ["", "base64"]}, not null.
+        empty = {"lamports": 0, "owner": "11111111111111111111111111111111",
+                 "data": ["", "base64"], "executable": False, "space": 0}
+        rpc = simulation_rpc(after_overrides={2: empty})
+        check = await self.verify(rpc)
+        self.assertEqual(check.token_delta, 1000)
+        rpc = simulation_rpc(
+            before_tokens=1000, after_tokens=0, after_cash=100_200_000, after_overrides={1: empty})
+        check = await self.verify(rpc, side="sell", requested=1000, minimum=100_000, expected=1000)
+        self.assertEqual(check.token_delta, -1000)
+
+    async def test_funded_or_foreign_empty_account_is_not_treated_as_absent(self):
+        for account in ({"lamports": 1, "owner": "11111111111111111111111111111111", "data": ["", "base64"]},
+                        {"lamports": 0, "owner": TOKEN, "data": ["", "base64"]}):
+            with self.subTest(account=account):
+                rpc = simulation_rpc(after_overrides={1: account})
+                with self.assertRaises(TradeSafetyError):
+                    await self.verify(rpc)
 
     async def test_mismatched_tracked_balance_stops_before_fee_or_simulation(self):
         rpc = simulation_rpc(before_tokens=1)

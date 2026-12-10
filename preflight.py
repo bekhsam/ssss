@@ -191,7 +191,7 @@ async def probe_network(settings, telegram, wallets):
                                            "params": [{"accountInclude": wallets, "vote": False, "failed": False},
                                                       {"commitment": "processed", "encoding": "jsonParsed",
                                                        "transactionDetails": "full",
-                                                       "maxSupportedTransactionVersion": 0}]})
+                                                       "maxSupportedTransactionVersion": execution.MAX_TRANSACTION_VERSION}]})
                 reply = await websocket.receive_json()
                 return reply.get("id") == 1 and type(reply.get("result")) is int
 

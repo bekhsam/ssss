@@ -11,7 +11,7 @@ from solders.keypair import Keypair
 from solders.transaction import VersionedTransaction
 from solders.message import to_bytes_versioned
 from solders.pubkey import Pubkey
-from execution import LIVE_BUILD_ENABLED, parse_receipt, transaction_params, TransactionFailed, validate_quote
+from execution import LIVE_BUILD_ENABLED, MAX_TRANSACTION_VERSION, parse_receipt, transaction_params, TransactionFailed, validate_quote
 from sender import TIP_ACCOUNTS, SenderConfig, compile_jupiter_message, compile_native_message, submit_transaction
 from trade_safety import check_resale_quote, mint_policy, verify_total_token_inventory, verify_trade_simulation
 from accounting import mark_position, quote_fee_estimates, receipt_breakdown
@@ -614,7 +614,7 @@ class Bot:
             async with self.http.ws_connect(self.wsurl,heartbeat=30,max_msg_size=16*1024*1024) as ws:
                 await ws.send_json({'jsonrpc':'2.0','id':1,'method':'transactionSubscribe','params':[
                     {'vote':False,'failed':False,'accountInclude':list(self.wallets)},
-                    {'commitment':'processed','encoding':'jsonParsed','transactionDetails':'full','maxSupportedTransactionVersion':0}]})
+                    {'commitment':'processed','encoding':'jsonParsed','transactionDetails':'full','maxSupportedTransactionVersion':MAX_TRANSACTION_VERSION}]})
                 ack=await asyncio.wait_for(ws.receive_json(),15)
                 if 'result' not in ack:
                     raise RuntimeError('Subscription rejected')

@@ -116,7 +116,7 @@ def transaction_result(update):
     result = {
         "signature": signature, "slot": envelope.slot,
         "transaction": {
-            "slot": envelope.slot, "version": 0 if message.versioned else "legacy",
+            "slot": envelope.slot, "version": (1 if message.HasField("config") else 0) if message.versioned else "legacy",
             "transaction": {"signatures": [signature], "message": parsed_message},
             "meta": metadata,
         },
