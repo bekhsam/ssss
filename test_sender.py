@@ -52,7 +52,8 @@ class SenderTest(unittest.IsolatedAsyncioTestCase):
         config = SenderConfig.from_url(URL, 5000)
         self.assertNotIn('test-secret', repr(config))
         for url in (URL.replace('https://', 'http://'), URL.replace('beta.helius-rpc.com', 'other.com'),
-                    URL + '&api-key=other', URL.replace('swqos_only=true', 'swqos_only=false')):
+                    URL + '&api-key=other', URL.replace('swqos_only=true', 'swqos_only=false'),
+                    URL.replace('/fast', '/other'), URL + '#x'):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 SenderConfig.from_url(url, 5000)
         with self.assertRaises(ValueError):
@@ -76,6 +77,16 @@ class SenderTest(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual(submissions, [('rpc', 'same-bytes'), ('sender', 'same-bytes')])
         with self.assertRaises(RuntimeError):
             await submit_transaction(rpc, request, 'same-bytes', 'signature')
+
+    def test_official_sdk_endpoint_and_sender_max_tier(self):
+        official = URL.replace('beta.helius-rpc.com', 'mainnet.helius-rpc.com')
+        self.assertTrue(SenderConfig(official, 5000).swqos_only)
+        sender_max = official.replace('&swqos_only=true', '')
+        with self.assertRaises(ValueError):
+            SenderConfig(sender_max, 5000)
+        self.assertFalse(SenderConfig(sender_max, 1_000_000).swqos_only)
+        with self.assertRaises(ValueError):
+            SenderConfig(official, 10_000_001)
 
     def test_native_includes_fee_budget_and_official_tip(self):
         owner = Pubkey.new_unique()

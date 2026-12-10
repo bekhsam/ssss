@@ -126,7 +126,7 @@ class Bot:
         self.maxpos = int(os.getenv('MAX_POSITIONS','2'))
         self.hold = float(os.getenv('MAX_HOLD_SECONDS','600'))
         if not (self.amount>0 and 0<self.slippage<=2000 and 0<=self.fee<=1000000
-                and 0<=self.tip<=1000000 and self.maxpos>0 and math.isfinite(self.hold) and self.hold>0
+                and 0<=self.tip<=10_000_000 and self.maxpos>0 and math.isfinite(self.hold) and self.hold>0
                 and 5000 <= self.overhead <= 10_000_000 and 0 <= self.max_resale_impact <= 10_000
                 and 0 <= self.min_resale_value <= 10_000):
             raise ValueError('Invalid trading limits')
@@ -651,6 +651,7 @@ class Bot:
         delay=1
         try:
             while True:
+                started = time.monotonic()
                 if self.laser_endpoint:
                     try:
                         await self.listen_laser()
@@ -664,6 +665,10 @@ class Bot:
                     log.warning('WebSocket interrupted: %s',type(error).__name__)
                 finally:
                     self.connected=False
+                # A connection that stayed healthy for a minute resets the backoff, so a
+                # brief drop after a long session reconnects at once.
+                if time.monotonic()-started >= 60:
+                    delay = 1
                 await asyncio.sleep(delay)
                 delay=min(30,delay*2)
         finally:
@@ -813,7 +818,10 @@ class Bot:
                 if not history:
                     break
                 newest = newest or history[0]['signature']
-                if not cursor and earliest is None:
+                if earliest is None:
+                    # No open or pending position from this wallet: no exit can be
+                    # missed, so the cursor jumps to the newest signature.
+                    found = True
                     break
                 for item in history:
                     if cursor and item['signature'] == cursor[0]:

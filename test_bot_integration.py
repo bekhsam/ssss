@@ -1,5 +1,6 @@
 """Integration tests with real SQLite and simulated quotes/RPC only."""
 import asyncio
+from types import SimpleNamespace
 import base64
 import json
 import os
@@ -630,12 +631,40 @@ class BotIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bot.db.execute("SELECT sig FROM cursors").fetchone(), ("source-sell",))
 
     async def test_missing_catchup_anchor_does_not_replace_cursor(self):
+        await self.open_paper_position()
         self.bot.db.execute("INSERT INTO cursors VALUES (?, ?)", (SOURCE, "unavailable"))
         self.bot.db.commit()
-        self.bot.rpc = AsyncMock(side_effect=[[{"signature": "newest"}], []])
+        self.bot.rpc = AsyncMock(side_effect=[[{"signature": "newest", "err": "failed"}], []])
         with self.assertRaisesRegex(RuntimeError, "History gap"):
             await self.bot.catchup()
         self.assertEqual(self.bot.db.execute("SELECT sig FROM cursors").fetchone(), ("unavailable",))
+
+    async def test_catchup_without_tracked_position_only_advances_cursor(self):
+        self.bot.db.execute("INSERT INTO cursors VALUES (?, ?)", (SOURCE, "old"))
+        self.bot.db.commit()
+        self.bot.rpc = AsyncMock(return_value=[{"signature": "newest"}, {"signature": "older"}])
+        await self.bot.catchup()
+        self.assertEqual(self.bot.rpc.await_count, 1)
+        self.assertEqual(self.bot.db.execute("SELECT sig FROM cursors").fetchone(), ("newest",))
+
+    async def test_reconnect_backoff_resets_after_a_healthy_session(self):
+        delays = []
+        clock = iter([0, 0, 0, 0, 100, 200, 200, 200])
+        sessions = iter(["fail", "fail", "long", "fail"])
+
+        async def websocket(duration=None):
+            raise ConnectionError(next(sessions))
+
+        async def sleep(seconds):
+            delays.append(seconds)
+            if len(delays) == 4:
+                raise asyncio.CancelledError
+
+        self.bot.listen_websocket = websocket
+        with patch("bot.time", SimpleNamespace(monotonic=lambda: next(clock))), patch("bot.asyncio.sleep", sleep):
+            with self.assertRaises(asyncio.CancelledError):
+                await self.bot.listen()
+        self.assertEqual(delays, [1, 2, 1, 2])
 
 
 class SwapSignalTests(unittest.TestCase):

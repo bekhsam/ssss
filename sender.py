@@ -47,6 +47,14 @@ TIP_ACCOUNTS = tuple(map(Pubkey.from_string, [
 ]))
 
 
+# mainnet.helius-rpc.com/fast is the endpoint of the official Helius SDK.
+# beta.helius-rpc.com remains accepted for existing configurations.
+SENDER_HOSTS = frozenset(('mainnet.helius-rpc.com', 'beta.helius-rpc.com'))
+SWQOS_MIN_TIP = 5_000
+SENDER_MAX_MIN_TIP = 1_000_000
+MAX_TIP = 10_000_000
+
+
 class UnsafeMessage(ValueError):
     """Swap message could not be verified before signing."""
 
@@ -64,16 +72,23 @@ class SenderConfig:
         except (ValueError, TypeError):
             raise ValueError('Invalid Helius Sender URL') from None
         if (
-            url.scheme != 'https' or url.netloc != 'beta.helius-rpc.com'
+            url.scheme != 'https' or url.netloc not in SENDER_HOSTS
             or url.path != '/fast' or url.fragment or len(params) != len(query)
             or not params.get('api-key', '').strip()
-            or params.get('swqos_only') != 'true'
+            or params.get('swqos_only', 'true') != 'true'
             or set(params) - {'api-key', 'swqos_only', 'mev-protect'}
             or ('mev-protect' in params and params['mev-protect'] != 'true')
         ):
-            raise ValueError('Use the official HTTPS Helius Gatekeeper SWQOS URL')
-        if type(self.tip_lamports) is not int or not 5_000 <= self.tip_lamports <= 1_000_000:
-            raise ValueError('Helius SWQOS tip must be 5000-1000000 lamports')
+            raise ValueError('Use the official HTTPS Helius Sender URL')
+        # Official Helius SDK: SWQOS-only (swqos_only=true) requires 0.000005 SOL,
+        # Sender Max (no swqos_only) requires 0.001 SOL.
+        minimum = SWQOS_MIN_TIP if self.swqos_only else SENDER_MAX_MIN_TIP
+        if type(self.tip_lamports) is not int or not minimum <= self.tip_lamports <= MAX_TIP:
+            raise ValueError(f'Helius Sender tip must be {minimum}-{MAX_TIP} lamports for this tier')
+
+    @property
+    def swqos_only(self):
+        return dict(parse_qsl(urlsplit(self.endpoint).query)).get('swqos_only') == 'true'
 
     @classmethod
     def from_url(cls, url, tip_lamports):

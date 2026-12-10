@@ -84,7 +84,7 @@ def configuration_checks(settings, telegram):
             sender_ok = int(settings.get("PRIORITY_LAMPORTS", "100000")) > 0
         except (ValueError, TypeError):
             sender_ok = False
-        checks.append(Check("SENDER_URL", sender_ok, "URL officielle SWQoS et frais de priorité non nuls"))
+        checks.append(Check("SENDER_URL", sender_ok, "URL officielle Helius Sender, tip du palier et frais de priorité non nuls"))
 
     if settings.get("LASERSTREAM_ENDPOINT"):
         try:
@@ -104,7 +104,7 @@ def configuration_checks(settings, telegram):
         ("RESERVE_SOL", "0.03", 0, Decimal("18446744073.709551615"), False),
         ("SLIPPAGE_BPS", "300", 1, 2000, True),
         ("PRIORITY_LAMPORTS", "100000", 0, 1000000, True),
-        ("SENDER_TIP_LAMPORTS", "5000", 0, 1000000, True),
+        ("SENDER_TIP_LAMPORTS", "5000", 0, 10000000, True),
         ("MAX_RESALE_IMPACT_BPS", "1500", 0, 10000, True),
         ("MIN_RESALE_VALUE_BPS", "5000", 0, 10000, True),
         ("MAX_SWAP_OVERHEAD_LAMPORTS", "3000000", 5000, 10000000, True),
