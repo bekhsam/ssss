@@ -7,6 +7,8 @@ Superviseur de minage GPU pour Windows 11 et NVIDIA (conçu pour une RTX 3080 Ti
 > **Statut : NON validé pour la production.** Testé uniquement sous Linux, sans GPU (139 tests et 25 exécutions répétées sans échec). Aucun test réel sous Windows 11 ni sur RTX 3080 Ti n'a encore été effectué : suivez le parcours de [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
 
 ## Démarrage rapide
+Guide pas à pas complet : **[DEMARRAGE_RAPIDE.md](DEMARRAGE_RAPIDE.md)**.
+
 1. Extraire l'archive dans `C:\SmartMining`.
 2. Double-cliquer sur `INSTALL.cmd` et suivre l'assistant.
 3. Ouvrir le tableau de bord : http://127.0.0.1:8765/
