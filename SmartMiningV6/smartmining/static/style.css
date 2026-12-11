@@ -1,0 +1,27 @@
+:root{--bg:#0f1318;--panel:#171d24;--line:#26303b;--text:#e6edf3;--muted:#8b98a5;--accent:#3fb68b;--warn:#e0a13a;--bad:#e5534b;--est:#5b8def}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 24px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0}h1 span{color:var(--accent)}
+.badge{padding:4px 10px;border-radius:999px;font-weight:600;font-size:12px;background:var(--line)}
+.badge.on{background:var(--accent);color:#04130d}.badge.off{background:var(--bad)}.badge.obs{background:var(--warn);color:#1b1200}
+.actions{margin-left:auto;display:flex;gap:8px}
+button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--muted)}button.primary{border-color:var(--accent)}button.danger{border-color:var(--bad)}
+.reason{margin:10px 24px;color:var(--muted)}
+main{padding:0 24px 24px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2,.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 6px}
+.panel h2 small{text-transform:none;letter-spacing:0}
+.big{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
+.sub{color:var(--muted);font-size:12px}
+.card.est{border-color:#2b3f66}.card.est .big{color:var(--est)}
+.card.paid{border-color:#22513f}.card.paid .big{color:var(--accent)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;margin-top:12px}
+.wide{grid-column:1/-1}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}
+th{color:var(--muted);font-weight:500}
+tr.x td{color:var(--muted)}
+.hot{color:var(--bad)}.ok{color:var(--accent)}

@@ -1,0 +1,28 @@
+{
+  "_note": "Modeles de profils pour RTX 3080 Ti. Algorithmes et options verifies dans les README officiels de Rigel 1.23.x et SRBMiner-Multi 3.9.x (decembre 2026). Les pools 2Miners sont a confirmer sur 2miners.com (le diagnostic teste la connexion). Les hashrates ne sont JAMAIS pre-remplis : benchmark obligatoire. 'coin' doit correspondre au nom exact dans WhatToMine.",
+  "templates": [
+    {"id": "rvn-rigel", "coin": "Ravencoin", "tag": "RVN", "algorithm": "KawPow", "miner": "rigel", "miner_fee": 0.01, "pool_fee": 0.01, "api_port": 5001,
+     "pools": [{"url": "stratum+tcp://rvn.2miners.com:6060", "name": "2Miners"}],
+     "payout": {"type": "2miners", "name": "2Miners", "url": "https://rvn.2miners.com/api/accounts/{wallet}", "amount_divisor": null, "threshold": null},
+     "args": ["-a", "kawpow", "-o", "{pool}", "-u", "{wallet}", "-w", "{worker}", "--api-bind", "127.0.0.1:{api_port}", "--no-tui", "--temp-limit", "tc[{core_resume}-{core_stop}]tm[{mem_resume}-{mem_stop}]"]},
+    {"id": "erg-rigel", "coin": "Ergo", "tag": "ERG", "algorithm": "Autolykos", "miner": "rigel", "miner_fee": 0.01, "pool_fee": 0.015, "api_port": 5002,
+     "pools": [{"url": "stratum+tcp://erg.2miners.com:8888", "name": "2Miners"}],
+     "payout": {"type": "2miners", "name": "2Miners", "url": "https://erg.2miners.com/api/accounts/{wallet}", "amount_divisor": null, "threshold": null},
+     "args": ["-a", "autolykos2", "-o", "{pool}", "-u", "{wallet}", "-w", "{worker}", "--api-bind", "127.0.0.1:{api_port}", "--no-tui", "--temp-limit", "tc[{core_resume}-{core_stop}]tm[{mem_resume}-{mem_stop}]"]},
+    {"id": "etc-rigel", "coin": "EthereumClassic", "tag": "ETC", "algorithm": "Etchash", "miner": "rigel", "miner_fee": 0.007, "pool_fee": 0.01, "api_port": 5003,
+     "pools": [{"url": "stratum+tcp://etc.2miners.com:1010", "name": "2Miners"}],
+     "payout": {"type": "2miners", "name": "2Miners", "url": "https://etc.2miners.com/api/accounts/{wallet}", "amount_divisor": null, "threshold": null},
+     "args": ["-a", "etchash", "-o", "{pool}", "-u", "{wallet}", "-w", "{worker}", "--api-bind", "127.0.0.1:{api_port}", "--no-tui", "--temp-limit", "tc[{core_resume}-{core_stop}]tm[{mem_resume}-{mem_stop}]"]},
+    {"id": "cfx-rigel", "coin": "Conflux", "tag": "CFX", "algorithm": "Octopus", "miner": "rigel", "miner_fee": 0.02, "pool_fee": 0.01, "api_port": 5004, "pools": [],
+     "args": ["-a", "octopus", "-o", "{pool}", "-u", "{wallet}", "-w", "{worker}", "--api-bind", "127.0.0.1:{api_port}", "--no-tui", "--temp-limit", "tc[{core_resume}-{core_stop}]tm[{mem_resume}-{mem_stop}]"]},
+    {"id": "xel-rigel", "coin": "Xelis", "tag": "XEL", "algorithm": "XelisHashV3", "miner": "rigel", "miner_fee": 0.02, "pool_fee": 0.01, "api_port": 5005, "pools": [],
+     "args": ["-a", "xelishashv3", "-o", "{pool}", "-u", "{wallet}", "-w", "{worker}", "--api-bind", "127.0.0.1:{api_port}", "--no-tui", "--temp-limit", "tc[{core_resume}-{core_stop}]tm[{mem_resume}-{mem_stop}]"]},
+    {"id": "nexa-rigel", "coin": "Nexa", "tag": "NEXA", "algorithm": "NexaPow", "miner": "rigel", "miner_fee": 0.02, "pool_fee": 0.01, "api_port": 5006, "pools": [],
+     "args": ["-a", "nexapow", "-o", "{pool}", "-u", "{wallet}", "-w", "{worker}", "--api-bind", "127.0.0.1:{api_port}", "--no-tui", "--temp-limit", "tc[{core_resume}-{core_stop}]tm[{mem_resume}-{mem_stop}]"]},
+    {"id": "abel-rigel", "coin": "Abelian", "tag": "ABEL", "algorithm": "Abelian", "miner": "rigel", "miner_fee": 0.01, "pool_fee": 0.01, "api_port": 5007, "pools": [],
+     "args": ["-a", "abelian", "-o", "{pool}", "-u", "{wallet}", "-w", "{worker}", "--api-bind", "127.0.0.1:{api_port}", "--no-tui", "--temp-limit", "tc[{core_resume}-{core_stop}]tm[{mem_resume}-{mem_stop}]"]},
+    {"id": "prl-srb", "coin": "Pearl", "tag": "PRL", "algorithm": "PearlHash", "miner": "srbminer", "miner_fee": 0.02, "pool_fee": 0.01, "api_port": 5010, "pools": [],
+     "_note": "Pearl (PRL, lance en avril 2026, preuve de travail 'utile' par multiplication de matrices) : SRBMiner-Multi liste 'pearlhash' (AMD + NVIDIA, frais 2 %). Pool, format d'adresse et presence dans WhatToMine A VERIFIER : sans cotation dans la source, PRL est exclu du classement (pas de cotation inventee). Temperature VRAM non fournie par SRBMiner : HWiNFO obligatoire.",
+     "args": ["--algorithm", "pearlhash", "--pool", "{pool_host}:{pool_port}", "--wallet", "{wallet}.{worker}", "--disable-cpu", "--api-enable", "--api-port", "{api_port}", "--gpu-off-temperature", "{core_stop}"]}
+  ]
+}

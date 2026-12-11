@@ -1,0 +1,141 @@
+"""Watchdog (vrais processus), assistant de configuration (saisies scriptees), preuves des defauts V5,
+et tests d'API reelles en lecture seule (ignores proprement si le reseau les bloque)."""
+import importlib.util
+import json
+import os
+import pathlib
+import stat
+import sys
+import textwrap
+import time
+import unittest
+import urllib.error
+
+from helpers import ERG_ADDR, RVN_ADDR, ROOT, TmpHome, wtm_payload
+
+from smartmining import config as cfgmod, setup_wizard, util, watchdog
+from smartmining.profit import http_json, parse_fiat, parse_whattomine
+
+
+class Watchdog(TmpHome):
+    def _script(self, body):
+        p = self.home / "fakepy.sh"
+        p.write_text("#!/bin/sh\n" + body)
+        p.chmod(p.stat().st_mode | stat.S_IEXEC)
+        return str(p)
+
+    def test_clean_exit_stops(self):
+        self.assertEqual(watchdog.run(python=self._script("exit 0\n"), max_cycles=3, sleep=lambda s: None), 0)
+
+    def test_restarts_after_crash(self):
+        counter = self.home / "n"
+        script = self._script(f'echo x >> {counter}\nexit 9\n')
+        watchdog.run(python=script, max_cycles=3, sleep=lambda s: None)
+        self.assertEqual(len(counter.read_text().split()), 3)
+
+    def test_kills_frozen_engine(self):
+        util.atomic_write_json(cfgmod.config_path(), {"watchdog": {"heartbeat_timeout_s": 1}})
+        script = self._script("sleep 1000\n")
+        t0 = time.time()
+        real_sleep = time.sleep
+        watchdog.run(python=script, max_cycles=1, sleep=lambda s: real_sleep(min(s, 0.5)))
+        self.assertLess(time.time() - t0, 30)
+
+
+class Wizard(TmpHome):
+    def test_scripted_setup_stays_in_observation(self):
+        def inp(prompt=""):
+            if prompt.startswith("Adresse RVN"):
+                return RVN_ADDR
+            if "Wallet (" in prompt:
+                return "Ledger"
+            return ""
+        out = []
+        rc = setup_wizard.wizard(inp=inp, out=out.append, getpw=lambda p="": "")
+        self.assertEqual(rc, 0)
+        cfg = cfgmod.load()
+        self.assertEqual(cfg["wallets"]["RVN"]["address"], RVN_ADDR)
+        self.assertFalse(cfg["mining_authorized"])
+        self.assertTrue(any("OBSERVATION" in o for o in out))
+
+    def test_private_key_rejected_in_wizard(self):
+        out = []
+        setup_wizard.wizard(inp=lambda p="": ("0x" + "cd" * 32) if p.startswith("Adresse ETC") else "", out=out.append,
+                            getpw=lambda p="": "")
+        self.assertNotIn("ETC", cfgmod.load()["wallets"])
+        self.assertTrue(any("CLE PRIVEE" in o for o in out))
+
+
+def load_v5(name):
+    spec = importlib.util.spec_from_file_location("v5_" + name, ROOT / "V5_original" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(ROOT / "V5_original"))
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.pop(0)
+    return mod
+
+
+class V5AuditEvidence(unittest.TestCase):
+    """Demonstrations executables des defauts relevés dans AUDIT_V5.md."""
+
+    def test_v5_rank_finds_nothing_in_coins_json_structure(self):
+        v5 = load_v5("engine")
+        p = dict(enabled=True, wallet="x", args=["{wallet}"], coin="Ravencoin", algorithm="KawPow", hashrate=25, fee=.01)
+        self.assertEqual(v5.rank(wtm_payload()["coins"], [p]), {})   # champs hash_rate/revenue absents -> jamais de minage
+
+    def test_v5_vram_na_blocks_forever(self):
+        safety = load_v5("safety")
+        with self.assertRaises(ValueError):
+            safety.parse_temperatures("62, [N/A]")                   # GeForce : temperature.memory non supportee
+
+    def test_v5_thresholds_hardcoded(self):
+        safety = load_v5("safety")
+        self.assertFalse(safety.thermal_block(74, 50, False))        # config stop_c=70 ignoree : seuil fige a 75
+
+
+def _net_skip(e):
+    raise unittest.SkipTest(f"API injoignable depuis cet environnement : {str(e)[:120]}")
+
+
+@unittest.skipUnless(os.environ.get("SMARTMINING_LIVE") == "1", "tests reseau reels : SMARTMINING_LIVE=1")
+class LiveReadOnly(unittest.TestCase):
+    UA = cfgmod.DEFAULTS["quotes"]["user_agent"]
+
+    def test_whattomine_live(self):
+        try:
+            data = http_json(cfgmod.DEFAULTS["quotes"]["url"], self.UA)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            _net_skip(e)
+        quotes, errors = parse_whattomine(data)
+        self.assertGreater(len(quotes), 10)
+
+    def test_coinbase_live(self):
+        try:
+            data = http_json(cfgmod.DEFAULTS["quotes"]["fiat_url"], self.UA)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            _net_skip(e)
+        self.assertGreater(parse_fiat(data)["USD"], 1000)
+
+    def test_github_miner_release_live(self):
+        from smartmining.installer import latest_release, pick_asset, expected_hashes
+        from smartmining.miners import CATALOG
+        for name in ("rigel", "srbminer"):
+            try:
+                rel = latest_release(CATALOG[name]["repo"])
+            except (urllib.error.URLError, OSError) as e:
+                _net_skip(e)
+            a = pick_asset(rel, CATALOG[name]["asset"])
+            print(f"\n{name} {rel['tag_name']} {a['name']} condensats publies : {len(expected_hashes(rel, a))}")
+
+    def test_2miners_api_live(self):
+        try:
+            data = http_json("https://rvn.2miners.com/api/stats", self.UA)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            _net_skip(e)
+        self.assertIsInstance(data, dict)
+
+
+if __name__ == "__main__":
+    unittest.main()

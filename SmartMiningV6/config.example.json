@@ -1,0 +1,195 @@
+{
+  "version": 6,
+  "mining_authorized": false,
+  "authorization": {
+    "at": "",
+    "checks": []
+  },
+  "quotes": {
+    "source": "whattomine",
+    "url": "https://whattomine.com/coins.json",
+    "fiat_url": "https://api.coinbase.com/v2/exchange-rates?currency=BTC",
+    "refresh_s": 300,
+    "stale_s": 900,
+    "keep_current_grace_s": 21600,
+    "price_mode": "conservative",
+    "min_volume_btc": 0.05,
+    "user_agent": "SmartMiningV6/6.0 (+local profit switcher)"
+  },
+  "switching": {
+    "margin": 0.1,
+    "confirm_s": 900,
+    "min_run_s": 1800,
+    "max_switches_per_day": 8
+  },
+  "thermal": {
+    "core_stop": 75,
+    "core_resume": 65,
+    "mem_stop": 90,
+    "mem_resume": 80,
+    "hotspot_stop": 95,
+    "hotspot_resume": 85,
+    "require_vram": true,
+    "vram_sources": [
+      "nvidia-smi",
+      "hwinfo",
+      "miner"
+    ],
+    "miner_probation_s": 45,
+    "poll_s": 2,
+    "sensor_stale_s": 15
+  },
+  "gaming": {
+    "enabled": true,
+    "resume_delay_s": 60,
+    "pause_on_user_input": false,
+    "user_idle_s": 60,
+    "detect_fullscreen": true,
+    "detect_gamepad": true,
+    "gamepad_idle_s": 120,
+    "detect_gpu_3d": true,
+    "gpu_3d_threshold": 15.0,
+    "game_processes": [],
+    "game_dirs": [
+      "C:\\Program Files (x86)\\Steam\\steamapps\\common",
+      "C:\\Program Files\\Epic Games",
+      "C:\\XboxGames",
+      "C:\\Program Files\\EA Games",
+      "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\games",
+      "C:\\Program Files (x86)\\GOG Galaxy\\Games",
+      "C:\\Program Files (x86)\\Battle.net",
+      "C:\\Riot Games"
+    ],
+    "ignore_processes": [
+      "steam.exe",
+      "steamwebhelper.exe",
+      "epicgameslauncher.exe",
+      "galaxyclient.exe",
+      "battle.net.exe",
+      "eadesktop.exe",
+      "upc.exe",
+      "riotclientservices.exe",
+      "dwm.exe",
+      "explorer.exe",
+      "nvcontainer.exe",
+      "nvidia share.exe",
+      "nvidia overlay.exe",
+      "msiafterburner.exe",
+      "rtss.exe",
+      "hwinfo64.exe",
+      "steamservice.exe",
+      "searchhost.exe",
+      "startmenuexperiencehost.exe",
+      "textinputhost.exe",
+      "shellexperiencehost.exe"
+    ],
+    "fullscreen_ignore": [
+      "chrome.exe",
+      "msedge.exe",
+      "firefox.exe",
+      "vlc.exe"
+    ]
+  },
+  "optimizer": {
+    "enabled": false,
+    "step_pct": 5,
+    "min_pct": 60,
+    "window_s": 300,
+    "min_hashrate_ratio": 0.97,
+    "max_reject_rate": 0.02,
+    "lock_core_clock_mhz": 0,
+    "afterburner_exe": "C:\\Program Files (x86)\\MSI Afterburner\\MSIAfterburner.exe",
+    "afterburner_gaming_profile": 0
+  },
+  "network": {
+    "probe_interval_s": 60,
+    "probe_timeout_s": 3.0,
+    "dns_test_hosts": [
+      "github.com",
+      "api.telegram.org"
+    ],
+    "bufferbloat_url": "https://speed.cloudflare.com/__down?bytes=25000000",
+    "bufferbloat_target": "1.1.1.1:443"
+  },
+  "watchdog": {
+    "heartbeat_timeout_s": 120,
+    "stall_timeout_s": 600,
+    "max_restarts_per_hour": 6,
+    "restart_backoff_s": [
+      10,
+      30,
+      60,
+      180,
+      300
+    ]
+  },
+  "telegram": {
+    "enabled": false,
+    "allowed_chat_ids": [],
+    "daily_report_hour": 20,
+    "alert_cooldown_s": 900
+  },
+  "dashboard": {
+    "enabled": true,
+    "port": 8765
+  },
+  "pool_poll_s": 900,
+  "power_price_eur_kwh": null,
+  "gpu_index": 0,
+  "wallets": {
+    "RVN": {
+      "address": "ADRESSE_PUBLIQUE_RVN_A_RENSEIGNER",
+      "network": "Ravencoin mainnet",
+      "label": "wallet natif"
+    }
+  },
+  "profiles": [
+    {
+      "enabled": false,
+      "hashrate": 0,
+      "hashrate_unit": "H",
+      "power_w": 0.0,
+      "pool_fee": 0.01,
+      "miner_fee": 0.01,
+      "worker": "rig1",
+      "pools": [
+        {
+          "url": "stratum+tcp://rvn.2miners.com:6060",
+          "name": "2Miners"
+        }
+      ],
+      "args": [
+        "-a",
+        "kawpow",
+        "-o",
+        "{pool}",
+        "-u",
+        "{wallet}",
+        "-w",
+        "{worker}",
+        "--api-bind",
+        "127.0.0.1:{api_port}",
+        "--no-tui",
+        "--temp-limit",
+        "tc[{core_resume}-{core_stop}]tm[{mem_resume}-{mem_stop}]"
+      ],
+      "api_port": 5001,
+      "api_type": "",
+      "payout": {
+        "type": "2miners",
+        "name": "2Miners",
+        "url": "https://rvn.2miners.com/api/accounts/{wallet}",
+        "amount_divisor": null,
+        "threshold": null
+      },
+      "stall_timeout_s": null,
+      "afterburner_profile": 0,
+      "id": "rvn-rigel",
+      "coin": "Ravencoin",
+      "tag": "RVN",
+      "algorithm": "KawPow",
+      "miner": "rigel",
+      "exe": "C:\\SmartMining\\miners\\rigel\\1.23.2\\rigel-1.23.2-win\\rigel.exe"
+    }
+  ]
+}

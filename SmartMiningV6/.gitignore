@@ -1,0 +1,4 @@
+data/
+miners/
+__pycache__/
+*.pyc
