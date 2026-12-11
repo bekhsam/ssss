@@ -1,4 +1,4 @@
-# Démarrage rapide — Smart Mining V6.0.2 (Windows 11, RTX 3080 Ti)
+# Démarrage rapide — Smart Mining V6.0.3 (Windows 11, RTX 3080 Ti)
 
 > **À lire d'abord.** Cette version n'a encore **jamais tourné sous Windows ni sur une RTX 3080 Ti** : faites la première mise en route **devant le PC**. Par défaut, le logiciel est en **MODE OBSERVATION** : il ne mine rien tant que vous n'avez pas tapé vous-même `J'AUTORISE` dans l'assistant.
 

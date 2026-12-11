@@ -301,7 +301,9 @@ class CatalogTests(unittest.TestCase):
                 Estimate("erg", "Ergo", "ERG", "Autolykos", excluded="profil desactive")]
         cat = [{"name": "Ravencoin", "tag": "RVN", "algorithm": "KawPow"}, {"name": "Ergo", "tag": "ERG", "algorithm": "Autolykos"},
                {"name": "Neoxa", "tag": "NEOX", "algorithm": "KawPow"}, {"name": "Bitcoin", "tag": "BTC", "algorithm": "SHA-256"},
-               {"name": "Test", "tag": "TST", "algorithm": "KawPow", "testing": True}]
+               {"name": "Test", "tag": "TST", "algorithm": "KawPow", "testing": True},
+               {"name": "Nicehash-Autolykos", "tag": "NICEHASH", "algorithm": "Autolykos"},
+               {"name": "Nicehash-BeamV3", "tag": "NICEHASH", "algorithm": "BeamHashIII"}]
         v = catalog.classify(cfg, ests, cat, indicative={"NEOX": 0.05}, templates=catalog.load_templates())
         self.assertEqual([p["id"] for p in v["operational"]], ["rvn"])
         erg = next(p for p in v["incomplete"] if p["id"] == "erg")
@@ -311,7 +313,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("benchmark", prl["manque"])
         self.assertNotIn("pool", prl["manque"])                                    # pool officiel integre
         det = {d["tag"]: d for d in v["detected"]}
-        self.assertEqual(set(det), {"RVN", "ERG", "NEOX"})                        # BTC (ASIC) et coin de test exclus
+        self.assertEqual(set(det), {"RVN", "ERG", "NEOX"})            # BTC (ASIC), coin de test et NiceHash exclus
         self.assertIsNone(det["NEOX"]["profile"])
         self.assertEqual(det["NEOX"]["same_algo_benchmark"], "rvn")
         self.assertEqual(v["detected_total"], 5)

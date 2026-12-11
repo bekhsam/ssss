@@ -65,3 +65,10 @@ Résultat transmis après `INSTALL.cmd` sur le PC cible (Windows 11, Python 3.15
 | Tests du cycle de vie des mineurs ignorés sous Windows (6) | Vérifications via `/proc` | Helper `pid_alive` multiplateforme (`OpenProcess`/`GetExitCodeProcess` sous Windows). Ces tests s'exécutent désormais sous Windows et vérifient le **Job Object réel** (enfants d'un mineur planté tués, arrêt < 10 s) | `MinerProcessTests` |
 | Tests du watchdog et du Gaming Mode non portables | Scripts `/bin/sh`, commande `kill -0` | Scripts `.cmd` sous Windows (`exit /b`, `ping` pour simuler un moteur figé), `pid_alive` | `Watchdog.*`, `test_gaming_mode_stops_restores_and_resumes` |
 | `catalog` et `diagnose` plantaient si la sortie était redirigée avec un encodage cp1252/cp850 (`UnicodeEncodeError` sur ✓/✗) | Encodage de la console Windows | Sortie reconfigurée avec `errors="replace"` | `Cli.test_catalog_command_separates_categories` (lance la vraie commande avec `PYTHONIOENCODING=cp1252` ; échoue sans le correctif) |
+
+# V6.0.3 — retour du tableau de bord sur le PC cible
+Premier fonctionnement réel du moteur sous Windows 11, en mode observation : GPU lu via `nvidia-smi`, Ethernet détecté, cotations WhatToMine (`coins.json`) et Coinbase reçues en direct, Gaming Mode déclenché par la charge 3D d'un jeu en cours.
+
+| Constat | Correction | Test |
+|---|---|---|
+| Des entrées « Nicehash-Autolykos », « Nicehash-BeamV3 »… apparaissaient parmi les cryptos détectées : ce sont les tarifs de la place de marché NiceHash publiés par WhatToMine, pas des cryptos | Exclues de la catégorie « détectées », du total, des estimations indicatives et des notifications | `CatalogTests.test_classification` |

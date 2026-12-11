@@ -368,14 +368,14 @@ def estimate_profile(profile: dict, snap: Snapshot, quotes: dict[str, Quote] | N
 def indicative_estimates(cfg: dict, snap: Snapshot, quotes: dict[str, Quote], *, stale_s: float, now=None) -> dict[str, float]:
     """Estimations INDICATIVES (USD/jour) pour des cryptos SANS profil, uniquement si un profil du MEME algorithme a un
     hashrate mesure (meme GPU, meme algorithme). Jamais utilisees pour decider du minage."""
-    from .catalog import canon
+    from .catalog import canon, is_marketplace
     now = time.time() if now is None else now
     out = {}
     measured = {canon(p["algorithm"]): p for p in cfg["profiles"] if float(p.get("hashrate") or 0) > 0}
     configured = {p["tag"].upper() for p in cfg["profiles"]}
     for c in snap.catalog:
         ref = measured.get(canon(c["algorithm"]))
-        if not ref or c["tag"] in configured or c.get("testing") or c.get("lagging"):
+        if not ref or c["tag"] in configured or c.get("testing") or c.get("lagging") or is_marketplace(c):
             continue
         pseudo = dict(ref, id="indicatif-" + c["tag"], coin=c["name"], tag=c["tag"], algorithm=c["algorithm"], enabled=True)
         e = estimate_profile(pseudo, snap, quotes, wallet="indicatif", price_mode=cfg["quotes"]["price_mode"],

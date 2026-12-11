@@ -58,6 +58,12 @@ ALIASES = {
 }
 
 
+def is_marketplace(coin: dict) -> bool:
+    """Entrees de la source qui ne sont PAS des cryptos : tarifs de la place de marche NiceHash
+    (« Nicehash-Autolykos », tag NICEHASH) publies par WhatToMine a cote des vraies cryptos."""
+    return str(coin.get("tag", "")).upper() == "NICEHASH" or str(coin.get("name", "")).lower().startswith("nicehash")
+
+
 def canon(algorithm: str) -> str:
     a = norm_algo(re.sub(r"\(.*?\)", lambda m: m.group(0) if re.search(r"\d", m.group(0)) else "", algorithm))
     return ALIASES.get(a, a)
@@ -139,7 +145,7 @@ def classify(cfg: dict, estimates: list, catalog: list[dict], *, blocked: dict |
     seen = set()
     for c in catalog:
         key = (c["tag"], canon(c["algorithm"]))
-        if key in seen or c.get("testing"):
+        if key in seen or c.get("testing") or is_marketplace(c):
             continue
         seen.add(key)
         miners = compatible_miners(c["algorithm"])
@@ -153,7 +159,7 @@ def classify(cfg: dict, estimates: list, catalog: list[dict], *, blocked: dict |
                          "indicative_usd_day": ind})
     detected.sort(key=lambda d: (d["profile"] is None, -(d["indicative_usd_day"] or 0), d["tag"]))
     return {
-        "detected": detected, "detected_total": len({c["tag"] for c in catalog}),
+        "detected": detected, "detected_total": len({c["tag"] for c in catalog if not is_marketplace(c)}),
         "operational": [p for p in profiles_out if p["status"] == "operationnel"],
         "incomplete": [p for p in profiles_out if p["status"] != "operationnel"],
     }

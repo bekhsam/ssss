@@ -1,4 +1,4 @@
-# Smart Mining V6 Ultimate (6.0.2)
+# Smart Mining V6 Ultimate (6.0.3)
 
 Superviseur de minage GPU pour Windows 11 et NVIDIA (conçu pour une RTX 3080 Ti) : bascule automatique vers la crypto la plus rentable, protection thermique, Gaming Mode automatique, supervision Telegram et tableau de bord local.
 
