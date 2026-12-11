@@ -52,3 +52,16 @@ Détail complet dans `CONTRE_AUDIT_V6_0_1.md`.
 | État des pannes lu et écrit par plusieurs threads | Accès sous verrou, copies pour la lecture | `engine.py` | `test_failure_state_thread_safe_with_dashboard_reads` |
 | Jeton WhatToMine refusé réessayé en boucle ; quota du mois précédent appliqué | Blocage 24 h lié à l'empreinte du jeton ; compteur ignoré au changement de mois | `quotes.py` | `test_rejected_token_not_retried_but_new_token_is`, `test_pacing_follows_remaining_quota` |
 | Fichiers de log non fermés | `setup_logging` ferme les gestionnaires remplacés | `util.py` | suite exécutée sans aucun `ResourceWarning` |
+
+---
+
+# V6.0.2 — retour du premier essai réel sous Windows 11
+
+Résultat transmis après `INSTALL.cmd` sur le PC cible (Windows 11, Python 3.15) : `Ran 139 tests … FAILED (errors=62, skipped=10)`, **0 échec d'assertion**, installation interrompue par le contrôle des tests.
+
+| Constat | Cause | Correction | Test |
+|---|---|---|---|
+| 62 erreurs ; celles de l'extrait transmis sont des `PermissionError [WinError 32] … smartmining.sqlite` en fin de test | Le dossier temporaire des tests était supprimé dans `tearDown`, **avant** les `addCleanup` qui ferment la base, le moteur et les mineurs. Linux tolère la suppression d'un fichier ouvert, pas Windows | Suppression du dossier enregistrée en premier via `addCleanup`, donc exécutée en dernier. Fermeture des journaux ouverts par `setup_logging`. Jusqu'à 5 s de nouvelles tentatives si un antivirus verrouille brièvement un fichier | **Détection sous Linux** : tout fichier encore ouvert en fin de test fait échouer celui-ci (`/proc/self/fd`). Avec l'ancien ordre, 55 tests échouent ainsi sous Linux ; avec le nouveau, 0 |
+| Tests du cycle de vie des mineurs ignorés sous Windows (6) | Vérifications via `/proc` | Helper `pid_alive` multiplateforme (`OpenProcess`/`GetExitCodeProcess` sous Windows). Ces tests s'exécutent désormais sous Windows et vérifient le **Job Object réel** (enfants d'un mineur planté tués, arrêt < 10 s) | `MinerProcessTests` |
+| Tests du watchdog et du Gaming Mode non portables | Scripts `/bin/sh`, commande `kill -0` | Scripts `.cmd` sous Windows (`exit /b`, `ping` pour simuler un moteur figé), `pid_alive` | `Watchdog.*`, `test_gaming_mode_stops_restores_and_resumes` |
+| `catalog` et `diagnose` plantaient si la sortie était redirigée avec un encodage cp1252/cp850 (`UnicodeEncodeError` sur ✓/✗) | Encodage de la console Windows | Sortie reconfigurée avec `errors="replace"` | `Cli.test_catalog_command_separates_categories` (lance la vraie commande avec `PYTHONIOENCODING=cp1252` ; échoue sans le correctif) |

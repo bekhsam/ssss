@@ -7,7 +7,7 @@ import sys
 import time
 import unittest
 
-from helpers import ERG_ADDR, FAKE_MINER, FIAT, RVN_ADDR, STARTUP_TIMEOUT, TmpHome, free_port, wait_until, wtm_payload
+from helpers import ERG_ADDR, FAKE_MINER, FIAT, RVN_ADDR, STARTUP_TIMEOUT, TmpHome, free_port, pid_alive, wait_until, wtm_payload
 
 from smartmining import config as cfgmod
 from smartmining.db import Store
@@ -167,7 +167,7 @@ class EngineTest(TmpHome):
         self.assertIsNone(e.miner)
         self.assertTrue(self.events("gaming_stop"))
         self.assertIn(("pl", 350), self.nv.calls)                  # parametres GPU d'origine restaures
-        self.assertFalse(subprocess.run(["kill", "-0", str(pid)], capture_output=True).returncode == 0)
+        self.assertFalse(pid_alive(pid))
         self.procs.clear()
         e.tick(now + 30)
         self.assertIsNone(e.miner)                                  # delai de 60 s

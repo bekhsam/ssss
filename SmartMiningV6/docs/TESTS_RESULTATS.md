@@ -4,7 +4,16 @@ Environnement : conteneur Linux, Python 3.13.18, 4 cœurs, **sans GPU, sans Wind
 
 > **Aucune de ces exécutions ne valide le fonctionnement sous Windows ni sur RTX 3080 Ti.** Statut : **NON validé pour la production** (voir `PRODUCTION_READINESS.md`).
 
-## Synthèse
+## Premier essai réel sous Windows 11 (PC cible, Python 3.15) — exécuté par l'utilisateur
+
+Résultat de V6.0.1, lancé par `INSTALL.cmd` sur le PC cible : `Ran 139 tests in 28.888s — FAILED (errors=62, skipped=10)`.
+- **Aucun échec d'assertion.** Les erreurs visibles dans l'extrait transmis sont des `PermissionError [WinError 32]` au nettoyage du dossier temporaire (`smartmining.sqlite` encore ouvert). C'est un défaut de l'ordre de nettoyage des tests, que Linux masquait.
+- 10 tests ignorés : les 4 tests d'API réelles (exécution normale sans `SMARTMINING_LIVE`) et les 6 tests du cycle de vie des mineurs, alors limités à Linux.
+- V6.0.2 corrige l'ordre de nettoyage (détail dans `CORRECTIONS.md`) et rend les tests du watchdog et du cycle de vie exécutables sous Windows. Sous Linux, un détecteur de fichiers restés ouverts reproduit désormais cette classe d'erreur : 55 tests en échec avec l'ancien ordre, 0 avec le nouveau.
+- V6.0.2 sous Linux : 4 exécutions supplémentaires (3 normales, 1 avec 2 s de délai), 139 tests chacune, aucun échec.
+- **À refaire sous Windows avec V6.0.2** : la suite complète, en particulier les 6 tests du cycle de vie qui exercent le Job Object réel. Le tableau ci-dessous concerne V6.0.1 sous Linux.
+
+## Synthèse (campagne V6.0.1 sous Linux)
 
 - **Nouveau code (V6.0.1) : 25/25 exécutions sans aucun échec**, 139 tests par exécution (135 réussis, 4 ignorés : API réelles inaccessibles ici).
   - 12 exécutions en conditions normales (au moins 10 demandées) ;

@@ -1,10 +1,12 @@
-# Rapport de préparation à la production — V6.0.1
+# Rapport de préparation à la production — V6.0.2
 
 ## Verdict : **NON validé pour la production**
 
 Cette version **n'est pas validée pour la production** et ne doit pas être présentée comme telle tant que les deux conditions suivantes ne sont pas remplies :
 1. les tests ont **réellement** été exécutés sous **Windows 11** (`TESTS.cmd`, `DIAGNOSTIC.cmd`, parcours ci-dessous) ;
 2. le minage a réellement été validé sur la **RTX 3080 Ti** : lecture de la VRAM GDDR6X, arrêts thermiques, Gaming Mode, absence d'orphelins.
+
+**Premier contact avec Windows (V6.0.1, PC cible, Python 3.15) :** la suite a tourné sans aucun échec d'assertion, mais 62 erreurs ont interrompu l'installation. L'extrait transmis montre des erreurs de nettoyage des tests (fichier SQLite encore ouvert). Les causes identifiées sont corrigées en V6.0.2 : la suite est à relancer sous Windows (`INSTALL.cmd`).
 
 Ce qui est établi à ce jour, **sous Linux, sans GPU** :
 - 139 tests automatisés, dont 135 réussis et 4 ignorés (API réelles inaccessibles depuis l'environnement de développement) ;

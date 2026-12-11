@@ -20,7 +20,18 @@ import sys
 import time
 
 
+def _safe_console():
+    """Console Windows en cp1252/cp850 ou sortie redirigee : un caractere non representable (✓, ✗, emoji)
+    est remplace au lieu de faire planter la commande."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):   # pythonw (aucune console) ou flux deja ferme
+            pass
+
+
 def main(argv=None):
+    _safe_console()
     ap = argparse.ArgumentParser(prog="smartmining", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")

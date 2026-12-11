@@ -1,10 +1,10 @@
-# Smart Mining V6 Ultimate (6.0.1)
+# Smart Mining V6 Ultimate (6.0.2)
 
 Superviseur de minage GPU pour Windows 11 et NVIDIA (conçu pour une RTX 3080 Ti) : bascule automatique vers la crypto la plus rentable, protection thermique, Gaming Mode automatique, supervision Telegram et tableau de bord local.
 
 > **Minage désactivé par défaut (MODE OBSERVATION).** Il ne s'active qu'après la configuration d'adresses publiques valides, un benchmark réel, la validation des capteurs et la saisie de `J'AUTORISE` dans l'assistant.
 
-> **Statut : NON validé pour la production.** Testé uniquement sous Linux, sans GPU (139 tests et 25 exécutions répétées sans échec). Aucun test réel sous Windows 11 ni sur RTX 3080 Ti n'a encore été effectué : suivez le parcours de [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
+> **Statut : NON validé pour la production.** Testé sous Linux, sans GPU (139 tests et 25 exécutions répétées sans échec). Un premier passage de la suite sous Windows 11 a été fait sur le PC cible, avec des erreurs dans les tests, dont les causes identifiées sont corrigées en 6.0.2 (voir `docs/CORRECTIONS.md`). Le minage réel sur RTX 3080 Ti n'a pas encore été validé : suivez le parcours de [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
 
 ## Démarrage rapide
 Guide pas à pas complet : **[DEMARRAGE_RAPIDE.md](DEMARRAGE_RAPIDE.md)**.

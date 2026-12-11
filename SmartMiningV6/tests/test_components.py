@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from helpers import wait_until, FAKE_MINER, TmpHome, free_port
+from helpers import wait_until, FAKE_MINER, TmpHome, free_port, pid_alive
 
 from smartmining import config as cfgmod, installer, network, pools, telegram, util
 from smartmining.db import Store
@@ -146,16 +146,6 @@ class MinerStatsParsing(unittest.TestCase):
         self.assertEqual(parse_stats(trex).accepted, 11)
 
 
-def _gone(pid: int) -> bool:
-    """Processus termine (absent ou zombie en attente de recuperation par init)."""
-    try:
-        with open(f"/proc/{pid}/stat") as f:
-            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
-    except OSError:
-        return True
-
-
-@unittest.skipIf(sys.platform == "win32", "test POSIX (le Job Object Windows est verifie sur la machine cible)")
 class MinerProcessTests(TmpHome):
     def _miner(self, mode, stall=3, grace=1):
         port = free_port()
@@ -208,12 +198,12 @@ class MinerProcessTests(TmpHome):
         self.addCleanup(m.stop)
         self.assertTrue(wait_until(lambda: not m.alive() and child_pid_file.exists() and child_pid_file.read_text()))
         child = int(child_pid_file.read_text())
-        self.assertTrue(os.path.exists(f"/proc/{child}"))
+        self.assertTrue(pid_alive(child))
         self.assertEqual(m.poll().state, "crashed")
         t0 = time.monotonic()
         m.stop()
         self.assertLess(time.monotonic() - t0, 10)       # stop() ne reste jamais bloque sur le tube de sortie
-        self.assertTrue(wait_until(lambda: _gone(child), timeout=10), "processus enfant toujours vivant")
+        self.assertTrue(wait_until(lambda: not pid_alive(child), timeout=10), "processus enfant toujours vivant")
 
     def test_stop_kills_process(self):
         m = self._miner("normal")
@@ -221,7 +211,7 @@ class MinerProcessTests(TmpHome):
         m.stop()
         self.assertFalse(m.alive())
         self.assertIsNotNone(m.proc.returncode)          # processus termine et reapproprie
-        self.assertFalse(os.path.exists(f"/proc/{pid}"))
+        self.assertFalse(pid_alive(pid))
 
     def test_orphan_cleanup_checks_image(self):
         proc = subprocess.Popen([sys.executable, FAKE_MINER, "--mode", "silent"])

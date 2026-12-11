@@ -1,4 +1,4 @@
-# Démarrage rapide — Smart Mining V6.0.1 (Windows 11, RTX 3080 Ti)
+# Démarrage rapide — Smart Mining V6.0.2 (Windows 11, RTX 3080 Ti)
 
 > **À lire d'abord.** Cette version n'a encore **jamais tourné sous Windows ni sur une RTX 3080 Ti** : faites la première mise en route **devant le PC**. Par défaut, le logiciel est en **MODE OBSERVATION** : il ne mine rien tant que vous n'avez pas tapé vous-même `J'AUTORISE` dans l'assistant.
 
@@ -16,7 +16,7 @@ Durée : environ 45 minutes, plus 10 minutes de benchmark par crypto.
 ## Étape 1 — Extraire l'archive (1 min)
 1. Clic droit sur `SmartMiningV6_Ultimate.zip` → **Extraire tout…**
 2. Choisir **`C:\`**. Vous obtenez `C:\SmartMiningV6\` : renommez-le en **`C:\SmartMining`**, le nom utilisé dans la suite de ce guide.
-   - Pas sur le Bureau ni dans Téléchargements : le dossier doit rester à cet endroit.
+   - Pas sur le Bureau ni dans Téléchargements : le dossier doit rester à cet endroit. Le Bureau est souvent synchronisé par **OneDrive**, ce qui peut verrouiller ou corrompre la base SQLite.
 
 ## Étape 2 — HWiNFO64, obligatoire pour la température VRAM (5 min)
 `nvidia-smi` ne donne pas la température de la mémoire GDDR6X de la 3080 Ti : sans HWiNFO, Smart Mining **refuse de miner**.
@@ -27,6 +27,8 @@ Durée : environ 45 minutes, plus 10 minutes de benchmark par crypto.
 - La version gratuite coupe la mémoire partagée au bout de 12 h : relancez HWiNFO chaque jour, ou prenez la licence Pro. Si la mesure se fige, le minage s'arrête par sécurité.
 
 ## Étape 3 — Installation (10 min)
+> Si une installation précédente s'est arrêtée sur « Tests en echec », relancez simplement `INSTALL.cmd` depuis le nouveau dossier. En cas de nouvel échec, envoyez la fin de `data\install.log`.
+
 1. Double-cliquer sur **`INSTALL.cmd`** et accepter la demande administrateur.
 2. L'installateur effectue, dans l'ordre :
    1. la vérification de Windows, du pilote, de la RAM et de l'Ethernet ;

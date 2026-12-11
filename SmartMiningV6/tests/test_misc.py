@@ -17,25 +17,37 @@ from smartmining import config as cfgmod, setup_wizard, util, watchdog
 from smartmining.profit import http_json, parse_fiat, parse_whattomine
 
 
+WIN = sys.platform == "win32"
+
+
 class Watchdog(TmpHome):
-    def _script(self, body):
+    """Le « python » lance par le watchdog est remplace par un petit script (sh sous Linux, cmd sous Windows)."""
+
+    def _script(self, posix, windows):
+        if WIN:
+            p = self.home / "fakepy.cmd"
+            p.write_text("@echo off\r\n" + windows.replace("\n", "\r\n"))
+            return str(p)
         p = self.home / "fakepy.sh"
-        p.write_text("#!/bin/sh\n" + body)
+        p.write_text("#!/bin/sh\n" + posix)
         p.chmod(p.stat().st_mode | stat.S_IEXEC)
         return str(p)
 
+    def exit_with(self, code):
+        return self._script(f"exit {code}\n", f"exit /b {code}\n")
+
     def test_clean_exit_stops(self):
-        self.assertEqual(watchdog.run(python=self._script("exit 0\n"), max_cycles=3, sleep=lambda s: None), 0)
+        self.assertEqual(watchdog.run(python=self.exit_with(0), max_cycles=3, sleep=lambda s: None), 0)
 
     def test_restarts_after_crash(self):
         counter = self.home / "n"
-        script = self._script(f'echo x >> {counter}\nexit 9\n')
+        script = self._script(f'echo x >> "{counter}"\nexit 9\n', f'echo x>>"{counter}"\nexit /b 9\n')
         watchdog.run(python=script, max_cycles=3, sleep=lambda s: None)
         self.assertEqual(len(counter.read_text().split()), 3)
 
     def test_kills_frozen_engine(self):
         util.atomic_write_json(cfgmod.config_path(), {"watchdog": {"heartbeat_timeout_s": 1}})
-        script = self._script("sleep 1000\n")
+        script = self._script("sleep 1000\n", "ping -n 1000 127.0.0.1 >nul\n")
         t0 = time.time()
         real_sleep = time.sleep
         watchdog.run(python=script, max_cycles=1, sleep=lambda s: real_sleep(min(s, 0.5)))
@@ -48,7 +60,7 @@ class Watchdog(TmpHome):
                                                                    "engine_cooldown_s": 999,
                                                                    "restart_backoff_s": [1, 2, 3]}})
         sleeps = []
-        watchdog.run(python=self._script("exit 9\n"), max_cycles=6, sleep=sleeps.append)
+        watchdog.run(python=self.exit_with(9), max_cycles=6, sleep=sleeps.append)
         self.assertEqual([x for x in sleeps if x != watchdog.POLL_S], [1, 2, 999, 1, 2, 999])
         from smartmining.db import Store
         st = Store()
@@ -65,7 +77,7 @@ class Watchdog(TmpHome):
         st = Store()
         self.addCleanup(st.close)
         st.set("miner_process", {"pid": miner.pid, "exe": sys.executable, "profile": "rvn", "confirmed": False})
-        watchdog.run(python=self._script("exit 9\n"), max_cycles=1, sleep=lambda s: None)
+        watchdog.run(python=self.exit_with(9), max_cycles=1, sleep=lambda s: None)
         self.assertIsNotNone(miner.wait(timeout=10))
         self.assertEqual(st.query("select count(*) from events where kind='orphan_killed'")[0][0], 1)
 
@@ -122,6 +134,13 @@ class Cli(TmpHome):
         self.assertIn("OPERATIONNELS (1)", out)
         self.assertIn("PRL PearlHash [modele] manque : profil, wallet, benchmark", out)
         self.assertRegex(out, r"NEOX KawPow -> rigel, srbminer \(aucun profil, INDICATIF [\d.]+ \$/j \(benchmark rvn-rigel")
+        # Vraie commande, console Windows en cp1252 (✓/✗ non representables) : pas de plantage
+        import subprocess
+        r = subprocess.run([sys.executable, "-m", "smartmining", "catalog"], cwd=str(ROOT), capture_output=True,
+                           env=dict(os.environ, SMARTMINING_HOME=str(self.home), PYTHONIOENCODING="cp1252",
+                                    PYTHONUTF8="0"), timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr.decode("cp1252", "replace"))
+        self.assertIn(b"OPERATIONNELS (1)", r.stdout)
 
     def test_unblock_command_requests_engine(self):
         import contextlib
