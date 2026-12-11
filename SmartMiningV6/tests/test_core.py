@@ -210,17 +210,20 @@ class Config(TmpHome):
 class DbTests(TmpHome):
     def test_persistence_and_stats(self):
         st = Store()
+        self.addCleanup(st.close)
         st.set("switcher", {"current": "A"})
         sid = st.open_session("rvn", "RVN", 2.4)
         st.close_session(sid, "test", 100, 1, 50)
         st.close()
         st2 = Store()
+        self.addCleanup(st2.close)
         self.assertEqual(st2.get("switcher"), {"current": "A"})
         s = st2.stats(86400)
         self.assertEqual(s["accepted"], 100)
 
     def test_dangling_sessions_closed(self):
         st = Store()
+        self.addCleanup(st.close)
         st.open_session("rvn", "RVN", 1.0)
         self.assertEqual(st.close_dangling_sessions(), 1)
         self.assertEqual(st.query("select count(*) from sessions where stop is null")[0][0], 0)
@@ -228,11 +231,13 @@ class DbTests(TmpHome):
     def test_corrupt_db_recovered(self):
         (self.home / "smartmining.sqlite").write_bytes(b"ceci n'est pas une base sqlite" * 100)
         st = Store()
+        self.addCleanup(st.close)
         st.event("ok")
         self.assertTrue(list(self.home.glob("smartmining.corrupt-*")))
 
     def test_concurrent_writes(self):
         st = Store()
+        self.addCleanup(st.close)
 
         def w(i):
             for j in range(50):
@@ -261,6 +266,7 @@ class Backtest(TmpHome):
 
     def test_from_store(self):
         st = Store()
+        self.addCleanup(st.close)
         for i in range(20):
             for prof, v in (("a", 1.0), ("b", 1.5 if i > 10 else 0.5)):
                 st.execute("insert into quotes(ts,profile,coin,usd_day) values(?,?,?,?)", (1000 + i * 300, prof, prof, v))

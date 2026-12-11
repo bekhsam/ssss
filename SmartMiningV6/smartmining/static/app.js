@@ -51,6 +51,16 @@ async function refresh() {
     `<tr><td>${esc(x.coin)}</td><td>${esc(x.pool)}</td><td>${num(x.balance, 6)}</td><td>${num(x.immature, 6)}</td><td>${num(x.paid_total, 6)}</td><td>${num(x.threshold, 4)}</td></tr>`));
   rows("pay", ["Date", "Crypto", "Montant", "Transaction"], s.payouts.map((x) =>
     `<tr><td>${when(x[3])}</td><td>${esc(x[0])}</td><td>${num(x[1], 6)}</td><td>${esc(String(x[2]).slice(0, 20))}…</td></tr>`));
+  const qs = s.quotes_source || {};
+  $("qage").textContent += ` · source ${qs.source || "?"}${qs.fallback ? " (" + qs.fallback + ")" : ""}${qs.quota ? " · quota API restant " + (qs.quota.remaining ?? "?") : ""}`;
+  const cat = s.catalog || {operational: [], incomplete: [], detected: [], detected_total: 0};
+  const bl = Object.entries(s.blocked || {});
+  $("blocked").innerHTML = bl.length ? bl.map(([k, v]) => `<span class="hot">${esc(k)} bloqué ${v === "definitif" ? "DÉFINITIVEMENT (débloquer : /unblock)" : "jusqu'au " + when(v)}</span>`).join(" · ") : "Aucun profil bloqué";
+  rows("profiles", ["Profil", "Crypto", "Algo", "Mineur", "Statut", "Manque", "$/jour (estimation)"], cat.operational.concat(cat.incomplete).map((p) =>
+    `<tr class="${p.status === "operationnel" ? "" : "x"}"><td>${esc(p.id)}</td><td>${esc(p.tag)}</td><td>${esc(p.algorithm)}</td><td>${esc(p.miner)}</td><td>${esc(p.status)}</td><td>${esc(p.manque.join(", ") || "—")}</td><td>${p.usd_day == null ? "—" : num(p.usd_day, 3)}</td></tr>`));
+  $("detsum").textContent = `${cat.detected.length} compatibles sur ${cat.detected_total} cryptos de la source. Les montants « indicatifs » reprennent le hashrate mesuré d'un profil du même algorithme : ils ne déclenchent jamais le minage.`;
+  rows("detected", ["Crypto", "Algo", "Mineurs", "Profil", "Indicatif $/jour"], cat.detected.slice(0, 60).map((d) =>
+    `<tr><td>${esc(d.name)} (${esc(d.tag)})</td><td>${esc(d.algorithm)}</td><td>${esc(d.miners.join(", "))}</td><td>${esc(d.profile || "aucun")}</td><td>${d.indicative_usd_day ? num(d.indicative_usd_day, 3) + " (indicatif)" : "—"}</td></tr>`));
   const n = s.network;
   $("netstate").innerHTML = `<span class="${n.online ? "ok" : "hot"}">${n.online ? "En ligne" : "HORS LIGNE"}</span> · DNS ${n.dns_ok ? "OK" : "échec"} · ${n.adapter && n.adapter.wifi_only ? "<span class=hot>Wi-Fi uniquement</span>" : n.adapter && n.adapter.ethernet ? "Ethernet" : ""}`;
   rows("net", ["Pool", "Latence", "Jitter", "Pertes"], Object.entries(n.targets).map(([u, t]) =>

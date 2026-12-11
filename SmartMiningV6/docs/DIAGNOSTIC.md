@@ -17,6 +17,11 @@ Commencez toujours par lancer **`DIAGNOSTIC.cmd`**. Le rapport (sans secrets) es
 | Le minage ne reprend pas après un jeu | Un processus du dossier de jeux reste ouvert (lanceur, anti-triche) | Voir le motif dans le tableau de bord ; ajouter l'exécutable à `gaming.ignore_processes` |
 | Le minage s'arrête en regardant une vidéo | Plein écran détecté | Ajouter le lecteur à `gaming.fullscreen_ignore` |
 | « Power limit refusé » | Tâche lancée sans droits élevés | Relancer `INSTALL.cmd`. L'optimiseur se désactive tout seul sans danger |
+| « bloque temporairement (pannes repetees) » | 6 pannes du mineur en 1 h | Lire `data/logs/miner_<profil>.log` ; le profil revient seul après 1 h |
+| « bloque DEFINITIVEMENT » | 3 blocages en 24 h : le mineur est défaillant (option refusée, pilote, overclock instable…) | Corriger la cause, puis `/unblock` ou `python -m smartmining unblock`. Aucune relance automatique d'ici là |
+| « Source de cotation obsolete » | `coins.json` répond 404/410 ou a changé de format | Saisir un jeton de l'API WhatToMine v1 (`python -m smartmining setup`) |
+| « API v1 indisponible … repli sur coins.json » | Quota épuisé (429) ou jeton refusé (401/403) | Rien à faire pour un quota (reprise automatique après `Retry-After`) ; sinon vérifier le jeton |
+| Profil « incomplet », colonne « manque » | Liste exacte de ce qui manque : `wallet`, `benchmark`, `mineur`, `pool`, `cotation`, `active`, `bloque`, `profil` | `python -m smartmining catalog` pour la vue complète |
 | Telegram muet | Token invalide, chat non autorisé | `SETUP.cmd`, étape Telegram. Le chat doit avoir envoyé `/start` au bot |
 | Tableau de bord inaccessible | Moteur arrêté | `START.cmd` ; consulter `watchdog.log` |
 

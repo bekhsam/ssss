@@ -33,6 +33,22 @@ RVN_ADDR = make_b58check(60, bytes(range(20)))
 ERG_ADDR = "9fRAWhdxEsTcdb8PhGNrZfwqa65zfkuYHAMmkQLcic1gdLSV5vA"
 
 
+# Delai maximal accorde au demarrage d'un vrai sous-processus (bac a sable lent, antivirus, CI chargee).
+# On attend une CONDITION observable avec cette echeance, jamais une duree fixe : les assertions restent
+# identiques, seule la synchronisation change.
+STARTUP_TIMEOUT = float(os.environ.get("SMARTMINING_TEST_TIMEOUT", "30"))
+
+
+def wait_until(cond, timeout=STARTUP_TIMEOUT, step=0.1):
+    """Evalue `cond()` jusqu'a ce qu'elle soit vraie ou que l'echeance soit atteinte ; renvoie sa derniere valeur."""
+    deadline = time.monotonic() + timeout
+    while True:
+        v = cond()
+        if v or time.monotonic() >= deadline:
+            return v
+        time.sleep(step)
+
+
 def free_port() -> int:
     s = socket.socket()
     s.bind(("127.0.0.1", 0))

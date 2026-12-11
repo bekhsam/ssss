@@ -129,6 +129,32 @@ def step_telegram(cfg, secrets, inp=input, out=print, getpw=getpass.getpass):
     out("  Token stocke chiffre (DPAPI Windows) dans data/secrets.dat.")
 
 
+def step_whattomine(cfg, secrets, inp=input, out=print, getpw=getpass.getpass, opener=None):
+    """Jeton optionnel de l'API WhatToMine v1 (offre payante probable ; sans jeton : coins.json public)."""
+    out("\n== Cotations WhatToMine ==")
+    out("Sans jeton : interface publique historique coins.json. Avec jeton : API v1 documentee "
+        "(https://whattomine.com/api-docs), soumise a quotas.")
+    if not yes("Configurer un jeton de l'API WhatToMine v1 ?", inp):
+        return
+    token = getpw("Jeton API WhatToMine (saisie masquee) : ").strip()
+    if not token:
+        return
+    util.register_secret(token)
+    from .quotes import AuthError, QuotaError, V1Client
+    try:
+        kw = {"opener": opener} if opener else {}
+        coins = V1Client(token, cfg["quotes"]["user_agent"], **kw).request("coins")
+        out(f"  Jeton accepte : {len(coins)} cryptos via l'API v1.")
+    except (AuthError, QuotaError) as e:
+        out("  Jeton refuse : " + util.redact(str(e)))
+        return
+    except Exception as e:
+        out("  Verification impossible (" + util.redact(str(e))[:120] + ") : jeton enregistre quand meme.")
+    secrets["whattomine_token"] = token
+    cfg["quotes"]["source"] = "auto"
+    out("  Jeton stocke chiffre (DPAPI Windows) dans data/secrets.dat. Source : auto (v1, repli coins.json).")
+
+
 def authorization_checks(cfg) -> list[tuple[bool, str]]:
     checks = []
     enabled = [p for p in cfg["profiles"] if p.get("enabled")]
@@ -177,6 +203,7 @@ def wizard(inp=input, out=print, getpw=getpass.getpass) -> int:
     secrets = cfgmod.load_secrets()
     step_wallets(cfg, inp, out)
     step_profiles(cfg, inp, out)
+    step_whattomine(cfg, secrets, inp, out, getpw)
     step_telegram(cfg, secrets, inp, out, getpw)
     step_authorize(cfg, inp, out)
     cfgmod.save(cfg, path)

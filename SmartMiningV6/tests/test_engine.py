@@ -7,7 +7,7 @@ import sys
 import time
 import unittest
 
-from helpers import ERG_ADDR, FAKE_MINER, FIAT, RVN_ADDR, TmpHome, free_port, wtm_payload
+from helpers import ERG_ADDR, FAKE_MINER, FIAT, RVN_ADDR, STARTUP_TIMEOUT, TmpHome, free_port, wait_until, wtm_payload
 
 from smartmining import config as cfgmod
 from smartmining.db import Store
@@ -125,6 +125,10 @@ class EngineTest(TmpHome):
             e.tick(None if now0 is None else now0 + (time.time() - (t_end - seconds)))
             time.sleep(step)
 
+    def tick_until(self, e, cond, timeout=STARTUP_TIMEOUT, step=0.2):
+        """Boucle reelle du moteur jusqu'a une condition observable (jamais une duree fixe)."""
+        return wait_until(lambda: (e.tick(), cond())[1], timeout=timeout, step=step)
+
     def events(self, kind):
         return self.store.query("select coin, detail from events where kind=?", (kind,))
 
@@ -139,7 +143,7 @@ class EngineTest(TmpHome):
 
     def test_launch_best_and_measure(self):
         e = self.make()
-        self.run_ticks(e, 2.0)
+        self.tick_until(e, lambda: e.miner is not None and e.miner.health.accepted > 0)
         self.assertIsNotNone(e.miner)
         best = max(e.scores, key=e.scores.get)
         self.assertEqual(e.miner.profile["id"], best)
@@ -197,12 +201,34 @@ class EngineTest(TmpHome):
         self.assertIn("thermique", e.status_reason)
 
     def test_vram_only_from_miner(self):
-        e = self.make()
+        probation = cfgmod.DEFAULTS["thermal"]["miner_probation_s"]          # 45 s : valeur reelle
+        e = self.make(thermal={"miner_probation_s": probation})
         self.sensors.mem = None            # GeForce : nvidia-smi N/A, pas de HWiNFO
-        now = time.time()
-        self.run_ticks(e, 3.0, now0=now)
-        self.assertIsNotNone(e.miner)      # le mineur remonte 70 °C : minage maintenu apres la probation
+        e.tick()
+        m = e.miner
+        self.assertIsNotNone(m)
+        # Pendant la probation (horloge reelle) : on attend que l'API du mineur remonte la VRAM.
+        self.tick_until(e, lambda: self.sensors.miner_mem is not None)
+        self.assertIs(e.miner, m)          # aucun arret pendant la probation
+        # Fin de probation (horloge simulee) : la VRAM lue via le mineur suffit, minage maintenu.
+        e.tick(m.started + probation + 5)
+        self.assertIs(e.miner, m)          # le mineur remonte 70 °C : minage maintenu apres la probation
+        self.assertFalse(e.last_verdict.blocked, e.last_verdict.reasons)
         self.assertEqual(self.sensors.miner_mem, 70)
+
+    def test_vram_from_miner_used_in_same_tick(self):
+        """Regression : la VRAM lue dans l'API du mineur est prise en compte dans le MEME tour (pas un tour de retard)."""
+        e = self.make(thermal={"miner_probation_s": 45})
+        self.sensors.mem = None
+        e.tick()
+        m = e.miner
+        from smartmining.miners import fetch_stats
+        self.assertTrue(wait_until(lambda: fetch_stats(m.api_url).ok))   # API prete, moteur non sollicite
+        self.assertIsNone(self.sensors.miner_mem)
+        e.tick(m.started + 50)             # un seul tour, apres la probation
+        self.assertEqual(self.sensors.miner_mem, 70)
+        self.assertIs(e.miner, m)
+        self.assertFalse(e.last_verdict.blocked, e.last_verdict.reasons)
 
     def test_vram_never_readable_stops(self):
         e = self.make(rvn_mode="silent")
@@ -245,14 +271,184 @@ class EngineTest(TmpHome):
         e.scores.pop("erg", None)
         self.quotes["coins"].pop("Ergo")
         e.refresh_quotes()
-        for _ in range(12):
-            e.tick()
-            time.sleep(0.6)
-            if e.blocked_profiles.get("rvn"):
-                break
+        # 3 cycles demarrage -> plantage -> temporisation : duree variable selon la machine, on attend le blocage
+        self.tick_until(e, lambda: e.blocked_profiles.get("rvn"), timeout=3 * STARTUP_TIMEOUT)
         self.assertTrue(self.events("crash"))
         self.assertIn("rvn", e.blocked_profiles)
         self.assertTrue(any("bloque" in m for m in e.telegram.msgs))
+        self.assertEqual(len(self.events("crash")), 3)        # exactement max_restarts_per_hour pannes
+        self.assertEqual(len(self.events("start")), 3)
+        self.assertIsNone(e.miner)
+        for _ in range(5):                                    # aucun relancement pendant le blocage
+            e.tick()
+        self.assertEqual(len(self.events("start")), 3)
+
+    # ---------------------------------------------------- relances bornees (meme a travers les redemarrages)
+    def _crash_only_rvn(self, e):
+        e.scores.pop("erg", None)
+        self.quotes["coins"].pop("Ergo", None)
+        e.refresh_quotes()
+
+    def test_failure_state_survives_engine_restart(self):
+        e = self.make(rvn_mode="crash")
+        self._crash_only_rvn(e)
+        self.tick_until(e, lambda: len(self.events("crash")) >= 2, timeout=3 * STARTUP_TIMEOUT)
+        self.assertNotIn("rvn", e.blocked_now())
+        e.shutdown("redemarrage simule par le watchdog")
+        e2 = self.make(rvn_mode="crash")                     # nouveau moteur, meme base SQLite
+        self._crash_only_rvn(e2)
+        self.assertEqual(len(e2.failures["rvn"]), 2)          # compteurs repris, pas remis a zero
+        self.tick_until(e2, lambda: "rvn" in e2.blocked_now(), timeout=3 * STARTUP_TIMEOUT)
+        self.assertEqual(len(self.events("crash")), 3)        # le 3e plantage suffit a bloquer
+        e2.shutdown("fin")
+        e3 = self.make(rvn_mode="crash")
+        self.assertIn("rvn", e3.blocked_now())                # blocage toujours actif apres redemarrage
+        for _ in range(5):
+            e3.tick()
+        self.assertIsNone(e3.miner)
+        self.assertEqual(len(self.events("start")), 3)
+
+    def test_escalation_to_permanent_block(self):
+        e = self.make(watchdog={"max_blocks_per_day": 2, "block_s": 60})
+        now = time.time()
+        for i in range(3):                                    # 1er blocage (3 pannes)
+            e._failure("rvn", now + i, "test")
+        self.assertAlmostEqual(e.blocked_profiles["rvn"], now + 2 + 60)
+        for i in range(3):                                    # apres expiration : 2e blocage -> definitif
+            e._failure("rvn", now + 100 + i, "test")
+        self.assertIn("rvn", e.blocked_now(now + 10 * 86400))  # toujours bloque 10 jours plus tard
+        self.assertTrue(self.events("blocked_permanent"))
+        self.assertTrue(any("DEFINITIVEMENT" in m for m in e.telegram.msgs))
+        e.shutdown("fin")
+        e2 = self.make()
+        self.assertIn("rvn", e2.blocked_now(time.time() + 10 * 86400))   # persistant
+        e2.tick()
+        self.assertNotEqual(e2.miner and e2.miner.profile["id"], "rvn")
+        self.assertIn("rvn", e2.command("/unblock"))           # deblocage manuel uniquement
+        self.assertEqual(e2.blocked_now(), {})
+        self.assertEqual(e2.failures, {})
+
+    def test_bounded_relaunches_per_day(self):
+        """Pire cas : mineur qui plante toujours. Nombre total de lancements borne sur 48 h simulees."""
+        e = self.make(watchdog={"max_restarts_per_hour": 3, "max_blocks_per_day": 3, "block_s": 3600})
+        now = time.time()
+        launches = 0
+        t = now
+        while t < now + 2 * 86400:
+            if "rvn" not in e.blocked_now(t) and t >= e.next_launch_at:
+                launches += 1
+                e._failure("rvn", t, "plantage simule")
+            t += 30
+        self.assertEqual(launches, 3 * 3)                     # 3 pannes x 3 blocages, puis plus jamais
+        self.assertIn("rvn", e.blocked_now(now + 365 * 86400))
+
+    def test_failure_state_thread_safe_with_dashboard_reads(self):
+        """Le tableau de bord et le thread des cotations lisent les blocages pendant que la boucle les ecrit."""
+        import threading
+        e = self.make(watchdog={"max_restarts_per_hour": 2, "max_blocks_per_day": 24})
+        errors, stop = [], threading.Event()
+
+        def reader():
+            while not stop.is_set():
+                try:
+                    e.blocked_now()
+                    e.catalog_view()
+                    e._save_failure_state()
+                except Exception as exc:          # pragma: no cover - c'est ce qu'on verifie
+                    errors.append(exc)
+        ths = [threading.Thread(target=reader) for _ in range(3)]
+        for t in ths:
+            t.start()
+        t0 = time.time()
+        for i in range(400):
+            e._failure(f"p{i % 7}", t0 + i, "test")
+        stop.set()
+        for t in ths:
+            t.join()
+        self.assertEqual(errors, [])
+
+    def test_unconfirmed_launch_counts_as_failure_after_engine_death(self):
+        e = self.make()
+        self.store.set("miner_process", {"pid": None, "exe": None, "profile": "rvn", "ts": time.time(), "confirmed": False})
+        e.recover()
+        self.assertEqual(len(e.failures["rvn"]), 1)
+        self.store.set("miner_process", {"pid": None, "exe": None, "profile": "rvn", "ts": time.time(), "confirmed": True})
+        e.recover()
+        self.assertEqual(len(e.failures["rvn"]), 1)           # un mineur confirme (shares acceptees) n'est pas une panne
+
+    def test_launch_confirmed_after_first_share(self):
+        e = self.make()
+        self.tick_until(e, lambda: (self.store.get("miner_process") or {}).get("confirmed"))
+        self.assertTrue(self.store.get("miner_process")["confirmed"])
+
+    def test_cli_unblock_request(self):
+        e = self.make()
+        e._failure("rvn", time.time(), "x")
+        e.blocked_profiles["rvn"] = time.time() + 3600
+        self.store.set("unblock_request", time.time())
+        e.tick()
+        self.assertEqual(e.blocked_now(), {})
+        self.assertIsNone(self.store.get("unblock_request"))
+        self.assertTrue(self.events("unblock"))
+
+    # ---------------------------------------------------- sources de cotation et catalogue
+    def test_obsolete_legacy_source_alerts_and_invents_nothing(self):
+        import io, urllib.error
+        e = self.make()
+        before = dict(e.scores)
+        def gone(url, ua):
+            if "coinbase" in url:
+                return FIAT
+            raise urllib.error.HTTPError(url, 410, "Gone", {}, io.BytesIO(b""))
+        e.qsvc.fetch = gone
+        e.refresh_quotes()
+        self.assertTrue(any("obsolete" in m for m in e.telegram.msgs))
+        self.assertEqual(e.scores, before)                                 # rien d'invente, rien de modifie
+        self.assertIn("410", e.qsvc.status["obsolete"])
+
+    def test_engine_uses_v1_when_token_present(self):
+        from test_sources import FakeV1
+        e = self.make()
+        srv = FakeV1()
+        e.secrets["whattomine_token"] = "tok"
+        e.qsvc.opener = srv
+        e.refresh_quotes()
+        self.assertEqual(e.qsnap.source, "whattomine-v1")
+        rvn = next(x for x in e.estimates if x.profile == "rvn")
+        self.assertEqual(rvn.details["source"], "whattomine-v1")
+        self.assertAlmostEqual(rvn.usd_day, 0.18 * 0.99 * 0.99, places=6)
+        calls = len(srv.requests)
+        e.refresh_quotes()                                                 # avant l'intervalle : aucun appel
+        self.assertEqual(len(srv.requests), calls)
+        snap = e.snapshot()
+        self.assertEqual(snap["quotes_source"]["source"], "whattomine-v1")
+        self.assertEqual(snap["quotes_source"]["quota"]["remaining"], 990)
+
+    def test_catalog_new_coin_notified_once_with_indicative_estimate(self):
+        e = self.make()                                                    # 1re synchro : silencieuse
+        self.assertFalse(any("Crypto compatible" in m for m in e.telegram.msgs))
+        neox = {"id": 999, "tag": "NEOX", "algorithm": "KawPow", "block_time": 60, "block_reward": 500, "block_reward24": 500,
+                "nethash": 1e12, "exchange_rate": 1e-9, "exchange_rate24": 1e-9, "exchange_rate_vol": 0.5,
+                "lagging": False, "timestamp": time.time()}
+        btc = {"id": 1, "tag": "BTC", "algorithm": "SHA-256", "block_time": 600, "block_reward": 3.125, "block_reward24": 3.125,
+               "nethash": 6e20, "exchange_rate": 1, "exchange_rate24": 1, "exchange_rate_vol": 1000, "lagging": False,
+               "timestamp": time.time()}
+        self.quotes = wtm_payload(Neoxa=neox, Bitcoin=btc)
+        e.refresh_quotes()
+        e.refresh_quotes()
+        msgs = [m for m in e.telegram.msgs if "Crypto compatible" in m]
+        self.assertEqual(len(msgs), 1)                                     # une seule fois
+        self.assertIn("NEOX", msgs[0])
+        self.assertIn("INDICATIVE", msgs[0])
+        self.assertNotIn("BTC", " ".join(msgs))                            # SHA-256 : ASIC, non compatible
+        self.assertIn("NEOX", e.indicative)
+        self.assertNotIn("indicatif-NEOX", e.scores)                       # jamais candidat au minage
+        view = e.snapshot()["catalog"]
+        self.assertEqual({p["id"] for p in view["operational"]}, {"rvn", "erg"})
+        self.assertIn("prl-srb", {p["id"] for p in view["incomplete"]})
+        txt = e.command("/profit")
+        self.assertIn("OPERATIONNELS (2)", txt)
+        self.assertIn("DETECTEES", txt)
 
     def test_stale_quotes_grace_then_stop(self):
         e = self.make(quotes={"stale_s": 300, "keep_current_grace_s": 1000})

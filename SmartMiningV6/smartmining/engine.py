@@ -21,10 +21,13 @@ from .gaming import GameDetector
 from .miners import CATALOG, MinerProcess, kill_orphan
 from .network import NetworkWatchdog
 from .optimizer import NvidiaControl, PowerTuner, afterburner_profile, load_profiles, save_profiles
-from .profit import Estimate, Switcher, estimate, http_json, parse_fiat, parse_whattomine, rank
+from . import __version__, catalog
+from .profit import Estimate, Switcher, http_json, rank
+from .quotes import QuoteService, Snapshot, SourceObsolete, estimate_profile, indicative_estimates, legacy_quotes
 from .telemetry import Sensors, ThermalGuard
 
 log = logging.getLogger("smartmining.engine")
+PERMANENT = 1e18          # "bloque jusqu'a deblocage manuel" (reste serialisable en JSON)
 
 
 class Periodic(threading.Thread):
@@ -70,6 +73,9 @@ class Engine:
         self.quotes: dict = {}
         self.fiat: dict = {}
         self.quotes_ts = 0.0
+        self.qsnap: Snapshot | None = None
+        self.indicative: dict[str, float] = {}
+        self.qsvc = QuoteService(cfg["quotes"], self.secrets, store, fetch=fetch)
         self.estimates: list[Estimate] = []
         self.scores: dict[str, float] = {}
         self.miner: MinerProcess | None = None
@@ -81,10 +87,13 @@ class Engine:
         self.gaming = self.detector.state
         self.status_reason = "demarrage"
         self.bad_pools: dict[str, float] = {}
+        # Pannes : persistantes dans SQLite (un redemarrage du moteur par le watchdog ne remet rien a zero)
         self.blocked_profiles: dict[str, float] = {}
-        self.failures: list[float] = []
+        self.failures: dict[str, list[float]] = {}
+        self.block_history: dict[str, list[float]] = {}
         self.consecutive_failures = 0
         self.next_launch_at = 0.0
+        self._load_failure_state()
         self.started_at = time.time()
         self.last_tel = 0.0
         self.last_tune = 0.0
@@ -110,12 +119,21 @@ class Engine:
             self.store.event("orphan_killed", detail=str(prev))
             log.warning("Mineur orphelin tue : %s", prev)
         self.store.set("miner_process", None)
+        if prev.get("profile") in self.profiles and not prev.get("confirmed"):
+            # Le moteur est mort pendant le demarrage du mineur (avant la 1re share acceptee) : compte comme
+            # une panne, sinon une boucle "mineur qui fige le moteur -> watchdog -> relance" serait infinie.
+            self._failure(prev["profile"], time.time(), "moteur interrompu avant confirmation du mineur")
         cached = self.store.get("last_quotes")
         if cached and time.time() - cached.get("ts", 0) < self.cfg["quotes"]["stale_s"]:
             try:
-                self._apply_quotes(parse_whattomine(cached["payload"])[0], cached["fiat"], cached["ts"])
-            except Exception:
-                pass
+                if "source" not in cached:   # format V6.0.0
+                    cached = {"source": "whattomine-legacy", "ts": cached["ts"], "fiat": cached["fiat"],
+                              "legacy": cached["payload"]}
+                snap = Snapshot.from_dict(cached)
+                self.qsvc.status.update(source=snap.source, ok=True, at=snap.ts)
+                self._apply_snapshot(snap)
+            except Exception as e:
+                log.info("Cotations en cache inutilisables : %s", e)
         self.store.event("engine_start", detail=f"recuperation : {n} session(s) fermee(s); autorise={self.authorized}")
 
     def _start_threads(self):
@@ -131,61 +149,99 @@ class Engine:
             t.start()
 
     # ------------------------------------------------------------------ cotations
-    def refresh_quotes(self):
-        q = self.cfg["quotes"]
-        try:
-            payload = self.fetch(q["url"], q["user_agent"])
-            quotes, errors = parse_whattomine(payload)
-            fiat = parse_fiat(self.fetch(q["fiat_url"], q["user_agent"]))
-        except Exception as e:
-            self.store.event("quotes_failed", detail=str(e)[:300])
-            log.warning("Cotations indisponibles : %s", e)
-            return
+    def refresh_quotes(self, force=False):
         now = time.time()
-        self._apply_quotes(quotes, fiat, now)
-        wanted = {p["coin"] for p in self.cfg["profiles"]} | {p["tag"] for p in self.cfg["profiles"]}
-        slim = {"coins": {k: v for k, v in payload["coins"].items() if k in wanted or str(v.get("tag", "")).upper() in wanted}}
-        self.store.set("last_quotes", {"ts": now, "payload": slim, "fiat": fiat})
+        source = self.qsvc.plan(now)
+        if source is None and not force:
+            return          # API v1 : la derniere cotation reste valable (quota menage)
+        try:
+            snap = self.qsvc.fetch_snapshot(self.cfg["profiles"], source)
+        except SourceObsolete as e:
+            self.store.event("quotes_failed", detail=str(e)[:300])
+            self.notify_alert("quotes-obsolete", f"Source de cotation obsolete : {e}. Aucune estimation inventee : "
+                                                 "minage arrete a l'expiration des cotations. Configurer un jeton de "
+                                                 "l'API WhatToMine v1 (python -m smartmining setup).")
+            return
+        except Exception as e:
+            self.store.event("quotes_failed", detail=util.redact(str(e))[:300])
+            log.warning("Cotations indisponibles : %s", util.redact(str(e)))
+            return
+        if self.qsvc.status.get("fallback"):
+            self.notify_alert("quotes-fallback", self.qsvc.status["fallback"])
+        self._apply_snapshot(snap)
+        self.store.set("last_quotes", snap.to_dict())
+        self.store.set("source_catalog", {"ts": snap.ts, "source": snap.source, "coins": snap.catalog})
         for e in self.estimates:
             if not e.excluded:
                 self.store.execute("insert into quotes(ts,profile,coin,usd_day,eur_day,btc_day,coins_day,source_ts) values(?,?,?,?,?,?,?,?)",
-                                   (now, e.profile, e.coin, e.usd_day, e.eur_day, e.btc_day, e.coins_day, now))
-        self.store.event("quotes", detail=f"{len(quotes)} cotations, {len(errors)} ignorees",
+                                   (snap.ts, e.profile, e.coin, e.usd_day, e.eur_day, e.btc_day, e.coins_day, snap.ts))
+        self.store.event("quotes", detail=f"{snap.source} : {len(snap.catalog)} cryptos, {len(snap.errors)} ignorees",
                          value=max(self.scores.values(), default=0))
+        self._announce_new_coins()
 
     def reject_rate(self, profile_id: str) -> float:
         a, r = self.store.query("select coalesce(sum(accepted),0), coalesce(sum(rejected),0) from sessions where profile=? and start>?",
                                 (profile_id, time.time() - 7 * 86400))[0]
         return r / (a + r) if a + r >= 50 else 0.0
 
-    def _apply_quotes(self, quotes, fiat, ts):
+    def _apply_snapshot(self, snap: Snapshot):
         q = self.cfg["quotes"]
         now = time.time()
+        quotes = legacy_quotes(snap)
         ests = []
         for p in self.cfg["profiles"]:
             w = wallets.usable_wallet(self.cfg, p["tag"])
-            e = estimate(p, quotes, fiat, wallet=w, reject_rate=self.reject_rate(p["id"]), price_mode=q["price_mode"],
-                         min_volume_btc=q["min_volume_btc"], stale_s=max(q["stale_s"], 3600), now=now)
+            e = estimate_profile(p, snap, quotes, wallet=w, reject_rate=self.reject_rate(p["id"]),
+                                 price_mode=q["price_mode"], min_volume_btc=q["min_volume_btc"],
+                                 stale_s=max(self.qsvc.stale_s(now), 3600), now=now)
             if not e.excluded and self.blocked_profiles.get(p["id"], 0) > now:
-                e.excluded = "bloque temporairement (pannes repetees)"
+                e.excluded = ("bloque DEFINITIVEMENT (pannes repetees, /unblock)" if self.blocked_profiles[p["id"]] >= PERMANENT
+                              else "bloque temporairement (pannes repetees)")
             if not e.excluded and not pathlib.Path(p["exe"]).is_file():
                 e.excluded = "executable du mineur introuvable"
             ests.append(e)
         with self.lock:
-            self.quotes, self.fiat, self.quotes_ts = quotes, fiat, ts
+            self.qsnap = snap
+            self.quotes, self.fiat, self.quotes_ts = quotes, snap.fiat, snap.ts
             self.estimates = rank(ests)
             self.scores = {e.profile: e.usd_day for e in self.estimates if not e.excluded}
+            self.indicative = self._indicative(snap, quotes, now)
             self.need_rerank = True
+
+    def _indicative(self, snap: Snapshot, quotes, now) -> dict[str, float]:
+        return indicative_estimates(self.cfg, snap, quotes, stale_s=max(self.qsvc.stale_s(now), 3600), now=now)
+
+    def _announce_new_coins(self):
+        """Notification unique pour toute nouvelle crypto compatible GPU apparue dans la source."""
+        view = self.catalog_view()
+        tags = sorted({d["tag"] for d in view["detected"]})
+        known = self.store.get("known_compatible")
+        self.store.set("known_compatible", tags)
+        if known is None:
+            return            # premiere synchronisation : pas d'avalanche de notifications
+        for d in view["detected"]:
+            if d["tag"] not in known and not d["profile"]:
+                ind = (f" Estimation INDICATIVE {d['indicative_usd_day']:.3f} $/j (benchmark {d['same_algo_benchmark']})."
+                       if d["indicative_usd_day"] else " Aucune estimation sans benchmark de cet algorithme.")
+                self.store.event("new_coin", d["tag"], d["algorithm"])
+                self.notify(f"🆕 Crypto compatible detectee : {d['name']} ({d['tag']}, {d['algorithm']}) -> "
+                            f"{', '.join(d['miners'])}.{ind} Non minee : aucun profil/wallet.")
+
+    def catalog_view(self) -> dict:
+        snap = self.qsnap
+        cat = snap.catalog if snap else ((self.store.get("source_catalog") or {}).get("coins") or [])
+        return catalog.classify(self.cfg, self.estimates, cat, blocked=self.blocked_now(),
+                                indicative=getattr(self, "indicative", {}))
 
     def usable_scores(self, now: float) -> dict[str, float]:
         """Cotations perimees : on garde la crypto courante pendant le delai de grace, rien d'autre."""
         q = self.cfg["quotes"]
         with self.lock:
             age = now - self.quotes_ts
-            if age <= q["stale_s"]:
+            if age <= self.qsvc.stale_s(now):
                 return {k: v for k, v in self.scores.items() if self.blocked_profiles.get(k, 0) <= now}
             cur = self.switcher.current
-            if cur and cur in self.scores and age <= q["keep_current_grace_s"]:
+            if cur and cur in self.scores and age <= q["keep_current_grace_s"] and self.blocked_profiles.get(cur, 0) <= now:
                 return {cur: self.scores[cur]}
             return {}
 
@@ -240,6 +296,27 @@ class Engine:
         self.store.event("resume", detail=source)
         self.need_rerank = True
 
+    def unblock(self, source="manuel") -> list[str]:
+        """Deblocage MANUEL des profils bloques pour pannes (seul moyen de lever un blocage definitif)."""
+        with self.lock:
+            ids = sorted(self.blocked_now())
+            self.blocked_profiles.clear()
+            self.failures.clear()
+            self.block_history.clear()
+            self.consecutive_failures = 0
+            self.next_launch_at = 0.0
+            self._save_failure_state()
+        self.store.set("unblock_request", None)
+        self.store.event("unblock", detail=f"{source}: {', '.join(ids) or 'aucun'}")
+        if self.qsnap:
+            self._apply_snapshot(self.qsnap)
+        return ids
+
+    def blocked_now(self, now: float | None = None) -> dict[str, float]:
+        now = time.time() if now is None else now
+        with self.lock:      # lu par les threads cotations / tableau de bord pendant que la boucle l'ecrit
+            return {k: v for k, v in dict(self.blocked_profiles).items() if v > now}
+
     def restart_miner(self, source="manuel"):
         self.restart_requested = True
         self.store.event("restart_request", detail=source)
@@ -257,8 +334,11 @@ class Engine:
         exe = str(pathlib.Path(p["exe"]).resolve())
         from .installer import check_exe
         if check_exe(exe) is False:
-            self.blocked_profiles[pid_] = now + 86400
-            self.notify_alert("integrity", f"{exe} a ete modifie depuis son installation : lancement refuse.")
+            with self.lock:
+                self.blocked_profiles[pid_] = PERMANENT     # binaire modifie : jamais relance sans intervention
+            self._save_failure_state()
+            self.notify_alert("integrity", f"{exe} a ete modifie depuis son installation : lancement refuse "
+                                           "(reinstaller le mineur puis /unblock).")
             self.store.event("integrity_fail", p["tag"], exe)
             return
         api_url = None
@@ -277,7 +357,7 @@ class Engine:
             return
         self.miner, self.current_pool = m, pool
         self.detector.miner_pids = {m.pid}
-        self.store.set("miner_process", {"pid": m.pid, "exe": exe, "profile": pid_})
+        self.store.set("miner_process", {"pid": m.pid, "exe": exe, "profile": pid_, "ts": now, "confirmed": False})
         est = self.scores.get(pid_)
         self.session_id = self.store.open_session(pid_, p["tag"], est)
         self.session_energy_wh = 0.0
@@ -299,16 +379,55 @@ class Engine:
         self.detector.miner_pids = set()
         log.info("Arret du mineur : %s", reason)
 
+    def _load_failure_state(self):
+        st = self.store.get("failure_state") or {}
+        try:
+            self.failures = {k: [float(x) for x in v] for k, v in (st.get("failures") or {}).items()}
+            self.blocked_profiles = {k: float(v) for k, v in (st.get("blocked") or {}).items()}
+            self.block_history = {k: [float(x) for x in v] for k, v in (st.get("blocks") or {}).items()}
+            self.consecutive_failures = int(st.get("consecutive", 0))
+            self.next_launch_at = float(st.get("next_launch_at", 0.0))
+        except (TypeError, ValueError, AttributeError):
+            log.warning("Etat des pannes illisible : reinitialise")
+
+    def _save_failure_state(self):
+        with self.lock:
+            state = {"failures": dict(self.failures), "blocked": dict(self.blocked_profiles),
+                     "blocks": dict(self.block_history), "consecutive": self.consecutive_failures,
+                     "next_launch_at": self.next_launch_at}
+        self.store.set("failure_state", state)
+
     def _failure(self, pid_: str, now: float, reason: str):
-        self.failures = [t for t in self.failures if now - t < 3600] + [now]
+        """Panne d'un mineur. Nombre de relances BORNE, y compris a travers les redemarrages du moteur :
+        temporisation croissante -> blocage `block_s` apres `max_restarts_per_hour` pannes en 1 h ->
+        blocage DEFINITIF apres `max_blocks_per_day` blocages en 24 h (deblocage manuel uniquement)."""
+        with self.lock:
+            self._failure_locked(pid_, now, reason)
+        self._save_failure_state()
+
+    def _failure_locked(self, pid_: str, now: float, reason: str):
+        wd = self.cfg["watchdog"]
+        hist = [t for t in self.failures.get(pid_, []) if now - t < 3600] + [now]
+        self.failures[pid_] = hist
         self.consecutive_failures += 1
-        backoff = self.cfg["watchdog"]["restart_backoff_s"]
+        backoff = wd["restart_backoff_s"]
         self.next_launch_at = now + backoff[min(self.consecutive_failures - 1, len(backoff) - 1)]
-        if len(self.failures) >= self.cfg["watchdog"]["max_restarts_per_hour"]:
-            self.blocked_profiles[pid_] = now + 3600
-            self.failures = []
-            self.notify_alert(f"block-{pid_}", f"{pid_} bloque 1 h apres pannes repetees ({reason}). Bascule vers une alternative.")
+        if len(hist) >= wd["max_restarts_per_hour"]:
+            self.failures[pid_] = []
+            blocks = [t for t in self.block_history.get(pid_, []) if now - t < 86400] + [now]
+            self.block_history[pid_] = blocks
+            if len(blocks) >= wd["max_blocks_per_day"]:
+                self.blocked_profiles[pid_] = PERMANENT
+                self.store.event("blocked_permanent", self.profiles.get(pid_, {}).get("tag"), reason, len(blocks))
+                self.notify_alert(f"block-{pid_}", f"⛔ {pid_} bloque DEFINITIVEMENT : {len(blocks)} blocages en 24 h "
+                                                   f"({reason}). Aucune relance automatique. Verifier le mineur puis /unblock.")
+            else:
+                self.blocked_profiles[pid_] = now + wd["block_s"]
+                self.store.event("blocked", self.profiles.get(pid_, {}).get("tag"), reason, wd["block_s"])
+                self.notify_alert(f"block-{pid_}", f"{pid_} bloque {util.fmt_duration(wd['block_s'])} apres pannes repetees "
+                                                   f"({reason}). Bascule vers une alternative.")
             self.switcher.stopped()
+            self.need_rerank = True
         else:
             self.notify_alert(f"fail-{pid_}", f"Mineur {pid_} : {reason}. Redemarrage automatique.")
 
@@ -364,6 +483,9 @@ class Engine:
         now = time.time() if now is None else now
         util.data_dir().joinpath("heartbeat").write_text(str(now))
         m = self.miner
+        # 0. Etat du mineur AVANT la thermique : l'API du mineur (VRAM GDDR6X) est lue dans ce meme tour,
+        #    sinon la temperature VRAM rapportee par le mineur arrive avec un tour de retard.
+        h = m.poll(now) if m else None
         mining = m is not None and m.alive()
 
         # 1. Thermique (prioritaire)
@@ -402,9 +524,8 @@ class Engine:
             self.need_rerank = True
             self.next_launch_at = max(self.next_launch_at, now + 15)
 
-        # 3. Sante du mineur
-        if m:
-            h = m.poll(now)
+        # 3. Sante du mineur (etat lu a l'etape 0)
+        if m and self.miner is m:
             if h.state == "crashed":
                 pid_ = m.profile["id"]
                 self._stop_miner(h.reason, "crash")
@@ -415,10 +536,17 @@ class Engine:
                     self.bad_pools[self.current_pool] = now + 1800   # bascule vers le pool secondaire
                 self._stop_miner(h.reason, "stall")
                 self._failure(pid_, now, "bloque : " + h.reason)
-            elif h.state == "running" and h.accepted > 0:
+            elif h.state == "running" and h.accepted > 0 and self.consecutive_failures:
                 self.consecutive_failures = 0
+                self._save_failure_state()
+            if self.miner is m and h.accepted > 0 and not getattr(m, "confirmed", False):
+                m.confirmed = True       # demarrage confirme (1re share acceptee)
+                self.store.set("miner_process", {"pid": m.pid, "exe": m.cmd[0], "profile": m.profile["id"],
+                                                 "ts": m.started, "confirmed": True})
 
         # 4. Decision
+        if self.store.get("unblock_request"):
+            self.unblock("cli")
         scores = self.usable_scores(now)
         target, why = self.switcher.decide(scores, now)
         blockers = []
@@ -518,7 +646,7 @@ class Engine:
             quotes_age = time.time() - self.quotes_ts if self.quotes_ts else None
         cur = self.profiles.get(m.profile["id"]) if m else None
         return {
-            "version": "6.0.0", "authorized": self.authorized, "paused": self.paused(), "reason": self.status_reason,
+            "version": __version__, "authorized": self.authorized, "paused": self.paused(), "reason": self.status_reason,
             "uptime_s": time.time() - self.started_at,
             "mining": {"profile": m.profile["id"] if m else None, "coin": cur and cur["coin"], "tag": cur and cur["tag"],
                        "algorithm": cur and cur["algorithm"], "pool": self.current_pool, "state": h and h.state,
@@ -533,6 +661,9 @@ class Engine:
                         "hwinfo_error": getattr(self.sensors, "hwinfo_error", "")},
             "gaming": {"active": self.gaming.active, "reasons": self.gaming.reasons, "resume_at": self.gaming.resume_at},
             "quotes_age_s": quotes_age, "fiat": self.fiat, "ranking": ests,
+            "quotes_source": dict(self.qsvc.status, quota=self.qsvc.quota() if self.qsvc.has_token() else None),
+            "catalog": self.catalog_view(),
+            "blocked": {k: ("definitif" if v >= PERMANENT else v) for k, v in self.blocked_now().items()},
             "network": self.net.summary(),
             "balances": self.balances(), "payouts": self.store.query("select coin,amount,txid,ts from payouts order by ts desc limit 20"),
             "history": self.store.recent_events(30, ("start", "stop", "switch", "gaming_stop", "thermal_stop", "crash", "stall", "payout", "pause", "resume")),
@@ -555,6 +686,12 @@ class Engine:
         lines.append(f"GPU {g.get('core')}°C  VRAM {g.get('mem')}°C  Hotspot {g.get('hotspot')}°C  {g.get('power')} W")
         if s["gaming"]["active"]:
             lines.append("Gaming Mode : " + ", ".join(s["gaming"]["reasons"]))
+        for k, v in s["blocked"].items():
+            lines.append(f"⛔ {k} bloque " + ("DEFINITIVEMENT (/unblock)" if v == "definitif"
+                                            else "jusqu'a " + time.strftime("%H:%M", time.localtime(v))))
+        cat = s["catalog"]
+        lines.append(f"Profils operationnels : {len(cat['operational'])} | incomplets : {len(cat['incomplete'])} | "
+                     f"cryptos compatibles detectees : {len(cat['detected'])} (/profit)")
         return "\n".join(lines)
 
     def profit_text(self) -> str:
@@ -565,7 +702,11 @@ class Engine:
             else:
                 lines.append(f"• {e.tag} {e.algorithm} : {e.usd_day:.3f} $/j | {e.eur_day:.3f} €/j | {e.coins_day:.4f} {e.tag}/j")
         age = time.time() - self.quotes_ts if self.quotes_ts else None
-        lines.append(f"Cotations : {'aucune' if age is None else f'il y a {int(age)} s'}")
+        st = self.qsvc.status
+        lines.append(f"Cotations : {'aucune' if age is None else f'il y a {int(age)} s'} - source {st.get('source') or '?'}"
+                     + (f" ({st['fallback']})" if st.get("fallback") else ""))
+        lines.append("")
+        lines.append(catalog.text(self.catalog_view(), limit=8))
         return "\n".join(lines)
 
     def wallet_text(self) -> str:
@@ -629,6 +770,10 @@ class Engine:
         if cmd == "/restart":
             self.restart_miner("telegram")
             return "Redemarrage du mineur demande."
+        if cmd == "/unblock":
+            ids = self.unblock("telegram")
+            return ("Profils debloques : " + ", ".join(ids) + ". Compteurs de pannes remis a zero.") if ids else \
+                "Aucun profil bloque."
         return "?"
 
 

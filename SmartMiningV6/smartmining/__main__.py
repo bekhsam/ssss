@@ -8,7 +8,9 @@
   benchmark      mesure reelle du hashrate d'un profil : --profile ID [--minutes 10]
   backtest       rejoue les cotations enregistrees [--synthetic pour une simulation]
   pause | resume etat persistant lu par le moteur
+  unblock        leve les blocages de profils apres pannes repetees (seul deblocage d'un blocage definitif)
   status         resume de l'etat courant
+  catalog        cryptos detectees / profils operationnels / profils incomplets (derniere cotation)
 """
 from __future__ import annotations
 
@@ -37,7 +39,9 @@ def main(argv=None):
     bt.add_argument("--days", type=float, default=30)
     sub.add_parser("pause")
     sub.add_parser("resume")
+    sub.add_parser("unblock")
     sub.add_parser("status")
+    sub.add_parser("catalog")
     a = ap.parse_args(argv)
 
     if a.cmd == "run":
@@ -66,7 +70,9 @@ def main(argv=None):
             print("SIMULATION SYNTHETIQUE (donnees aleatoires, aucune valeur de marche) :")
         else:
             from .db import Store
-            series = backtest.from_store(Store(), time.time() - a.days * 86400)
+            st = Store()
+            series = backtest.from_store(st, time.time() - a.days * 86400)
+            st.close()
             if len(series) < 2:
                 print("Backtest REEL impossible : aucune cotation enregistree. Le moteur enregistre les cotations "
                       "authentiques toutes les 5 min ; relancer apres quelques jours de fonctionnement.")
@@ -75,7 +81,30 @@ def main(argv=None):
             print("BACKTEST REEL sur cotations enregistrees (estimations WhatToMine, hors electricite) :")
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
-    if a.cmd in ("pause", "resume", "status"):
+    if a.cmd == "catalog":
+        from . import catalog, config as cfgmod, wallets
+        from .db import Store
+        from .quotes import Snapshot, estimate_profile, indicative_estimates, legacy_quotes
+        cfg = cfgmod.load()
+        st = Store()
+        cached = st.get("last_quotes")
+        cat_cached = st.get("source_catalog") or {}
+        st.close()
+        if not cached or "source" not in cached:
+            print("Aucune cotation enregistree : lancer le moteur (ou python -m smartmining diagnose).")
+            return 1
+        snap = Snapshot.from_dict(cached)
+        cat = cat_cached.get("coins") or snap.catalog
+        quotes = legacy_quotes(snap)
+        age = time.time() - snap.ts
+        ests = [estimate_profile(p, snap, quotes, wallet=wallets.usable_wallet(cfg, p["tag"]), stale_s=10**9)
+                for p in cfg["profiles"]]
+        ind = indicative_estimates(cfg, snap, quotes, stale_s=10**9)
+        print(f"Source {snap.source}, cotation du {time.strftime('%d/%m %H:%M', time.localtime(snap.ts))}"
+              + (" (ANCIENNE : moteur arrete ?)" if age > 3600 else ""))
+        print(catalog.text(catalog.classify(cfg, ests, cat, indicative=ind), limit=200))
+        return 0
+    if a.cmd in ("pause", "resume", "status", "unblock"):
         from .db import Store
         st = Store()
         if a.cmd == "pause":
@@ -86,10 +115,20 @@ def main(argv=None):
             st.set("paused", False)
             st.event("resume", detail="cli")
             print("Reprise enregistree.")
+        elif a.cmd == "unblock":
+            blocked = {k: v for k, v in ((st.get("failure_state") or {}).get("blocked") or {}).items() if v > time.time()}
+            st.set("unblock_request", time.time())
+            print("Deblocage demande (applique par le moteur au prochain cycle). Profils bloques :",
+                  ", ".join(blocked) or "aucun")
         else:
             for ts, kind, coin, detail, value in st.recent_events(15):
                 print(time.strftime("%d/%m %H:%M:%S", time.localtime(ts)), kind, coin or "", detail or "", "" if value is None else value)
             print("Pause :", st.get("paused", False))
+            blocked = {k: v for k, v in ((st.get("failure_state") or {}).get("blocked") or {}).items() if v > time.time()}
+            for k, v in blocked.items():
+                print("Profil bloque :", k, "DEFINITIF (python -m smartmining unblock)" if v >= 1e17 else
+                      "jusqu'a " + time.strftime("%d/%m %H:%M", time.localtime(v)))
+        st.close()
         return 0
     return 1
 

@@ -9,7 +9,9 @@ import time
 
 from . import config as cfgmod, network, util, wallets
 from .installer import check_exe
-from .profit import http_json, parse_fiat, parse_whattomine, estimate
+from . import catalog
+from .profit import http_json, parse_fiat, parse_whattomine
+from .quotes import QuoteService, Snapshot, estimate_profile, indicative_estimates, legacy_quotes
 from .telemetry import Sensors, ThermalGuard
 
 
@@ -75,20 +77,38 @@ def run(bufferbloat=False, out=print) -> int:
             say("OK", f"VRAM {sample.mem} °C (source {sample.sources.get('mem')}), hotspot {sample.hotspot} °C")
         v = ThermalGuard(cfg["thermal"]).evaluate(sample, now=time.time(), mining=False)
         say("OK" if not v.blocked else "ALERTE", "Garde thermique : " + ("aucun blocage" if not v.blocked else "; ".join(v.reasons)))
-    # Cotations
+    # Cotations : les deux interfaces WhatToMine sont testees, la source retenue est indiquee
     q = cfg["quotes"]
-    quotes = fiat = None
+    fiat = None
+    snap: Snapshot | None = None
     try:
         quotes, errs = parse_whattomine(http_json(q["url"], q["user_agent"]))
-        say("OK", f"WhatToMine : {len({x.name for x in quotes.values()})} cryptos lues, {len(errs)} entrees ignorees")
+        say("OK", f"WhatToMine coins.json (historique, sans cle) : {len({x.name for x in quotes.values()})} cryptos lues, "
+                  f"{len(errs)} entrees ignorees")
     except Exception as e:
-        say("ECHEC", f"WhatToMine ({q['url']}) : {e}")
-        problems += 1
+        say("ALERTE", f"WhatToMine coins.json ({q['url']}) : {e}")
     try:
         fiat = parse_fiat(http_json(q["fiat_url"], q["user_agent"]))
         say("OK", f"Cours BTC : {fiat['USD']:.0f} USD / {fiat['EUR']:.0f} EUR")
     except Exception as e:
         say("ECHEC", f"Cours BTC ({q['fiat_url']}) : {e}")
+        problems += 1
+    secrets = {}
+    try:
+        secrets = cfgmod.load_secrets()
+    except Exception as e:
+        say("ALERTE", f"secrets.dat illisible : {e}")
+    svc = QuoteService(q, secrets)
+    say("INFO", f"Source configuree : {svc.configured()} ; jeton API v1 : {'present' if svc.has_token() else 'absent'}")
+    try:
+        snap = svc.fetch_snapshot(cfg["profiles"])
+        say("OK", f"Source utilisee : {snap.source} ({len(snap.catalog)} cryptos)" +
+                  (f" - {svc.status['fallback']}" if svc.status.get("fallback") else ""))
+        if snap.source == "whattomine-v1":
+            qu = svc.v1_client().quota()
+            say("INFO", f"Quota API v1 : limite {qu.get('limit', '?')}, utilise {qu.get('used', '?')}, restant {qu.get('remaining', '?')}")
+    except Exception as e:
+        say("ECHEC", f"Aucune source de cotation exploitable : {util.redact(str(e))}")
         problems += 1
     # Wallets
     for tag, w in (cfg.get("wallets") or {}).items():
@@ -106,8 +126,8 @@ def run(bufferbloat=False, out=print) -> int:
         else:
             integ = check_exe(p["exe"])
             say("OK" if integ is not False else "ECHEC", f"{tag} : mineur {'integre' if integ else 'MODIFIE' if integ is False else 'installe manuellement (non verifie)'}")
-        if quotes and fiat:
-            e = estimate(p, quotes, fiat, wallet=wallets.usable_wallet(cfg, p["tag"]), stale_s=7200)
+        if snap is not None:
+            e = estimate_profile(p, snap, legacy_quotes(snap), wallet=wallets.usable_wallet(cfg, p["tag"]), stale_s=7200)
             say("OK" if not e.excluded else "ALERTE", f"{tag} : " + (e.excluded or f"{e.usd_day:.3f} $/j, {e.eur_day:.3f} €/j, {e.coins_day:.5f} {e.tag}/j (part reseau {e.network_share:.2e})"))
         for pl in p["pools"]:
             host, port = network.host_port(pl["url"])
@@ -121,6 +141,13 @@ def run(bufferbloat=False, out=print) -> int:
                             f"-> comparer au site du pool pour fixer amount_divisor (actuel {p['payout'].get('amount_divisor')})")
             except Exception as e:
                 say("ALERTE", f"{tag} API pool : {e}")
+    # Cryptos detectees / profils operationnels / incomplets
+    if snap is not None:
+        ests = [estimate_profile(p, snap, legacy_quotes(snap), wallet=wallets.usable_wallet(cfg, p["tag"]), stale_s=7200)
+                for p in cfg["profiles"]]
+        ind = indicative_estimates(cfg, snap, legacy_quotes(snap), stale_s=7200)
+        for line in catalog.text(catalog.classify(cfg, ests, snap.catalog, indicative=ind), limit=40).splitlines():
+            say("INFO", line)
     # Reseau
     ad = network.adapter_info()
     if ad:

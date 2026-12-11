@@ -99,6 +99,7 @@ def setup_logging(name: str = "engine", level=logging.INFO) -> logging.Logger:
     root = logging.getLogger()
     for h in list(root.handlers):
         root.removeHandler(h)
+        h.close()            # sinon le fichier de log precedent reste ouvert
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     fh = logging.handlers.RotatingFileHandler(logdir / f"{name}.log", maxBytes=5_000_000, backupCount=5, encoding="utf-8")
     fh.setFormatter(fmt)

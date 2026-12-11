@@ -30,3 +30,25 @@
 - **Optimiseur** de limite de puissance par algorithme avec retour au dernier palier stable.
 - **Telegram** complet (10 commandes, chats autorisés, anti-spam), **tableau de bord** local sécurisé, **watchdog** indépendant, **backtest** réel/synthétique distingués, **installateur de mineurs** avec SHA-256.
 - **Mode observation** par défaut : aucun minage réel sans autorisation explicite locale.
+
+---
+
+# V6.0.1 — corrections issues du contre-audit
+Détail complet dans `CONTRE_AUDIT_V6_0_1.md`.
+
+| Constat | Correction | Fichier | Test |
+|---|---|---|---|
+| 3 tests intermittents (démarrage lent des sous-processus) | Attente d'une **condition** (processus terminé, shares, VRAM, blocage) avec échéance de 30 s au lieu d'une durée fixe ; assertions conservées et renforcées | `tests/helpers.py`, `test_components.py`, `test_engine.py` | reproduction sur l'ancien code + 25 exécutions (`TESTS_RESULTATS.md`) |
+| VRAM du mineur lue avec un tour de retard | Étape 0 de `tick` : état et API du mineur lus **avant** la thermique | `engine.py` | `test_vram_from_miner_used_in_same_tick` |
+| Enfants d'un mineur planté laissés vivants | `stop()` termine toujours le Job Object / groupe de processus (jamais `kill` sur un PID récupéré) | `miners.py` | `test_stop_after_crash_kills_leftover_children` |
+| `stop()` bloqué 60 s par un tube encore ouvert | Lecteur attendu 3 s au plus, tube fermé seulement s'il est libre | `miners.py` | idem (`stop()` < 10 s) |
+| Job Object refusé silencieusement (Windows) | Repli `taskkill /T` explicite, handle `Popen` utilisé | `miners.py` | non exécutable sous Linux |
+| Compteurs de pannes remis à zéro au redémarrage du moteur | État persistant SQLite, blocage 1 h puis **définitif** après 3 blocages/24 h, `/unblock` | `engine.py`, `telegram.py`, `__main__.py` | `test_failure_state_survives_engine_restart`, `test_escalation_to_permanent_block`, `test_bounded_relaunches_per_day` |
+| Mort du moteur pendant le démarrage du mineur non comptée | Lancement « non confirmé » compté comme panne | `engine.py` | `test_unconfirmed_launch_counts_as_failure_after_engine_death` |
+| Watchdog : relance du moteur sans plafond | Pause d'1 h après 5 arrêts anormaux/h ; mineur orphelin tué à chaque mort du moteur | `watchdog.py` | `test_engine_crash_loop_is_rate_limited`, `test_orphan_miner_killed_when_engine_dies` |
+| Pool PRL absent | `global.pearlfortune.org:8888` + secours `jp.pearlfortune.org:8888` (README officiel) | `templates.json` | `PearlPoolTests` |
+| API WhatToMine v1 non intégrée | Source `auto` / `whattomine-v1` / `whattomine-legacy`, jeton DPAPI, quotas, repli, alerte « source obsolète » | `quotes.py`, `setup_wizard.py`, `diagnose.py` | `V1ClientTests`, `EstimateV1Tests`, `QuoteServiceTests`, `test_engine_uses_v1_when_token_present`, `test_obsolete_legacy_source_alerts_and_invents_nothing` |
+| Détecté / opérationnel / incomplet confondus | Classement explicite + colonne « manque », estimations indicatives séparées, notification unique des nouvelles cryptos, commande `catalog` | `catalog.py`, `engine.py`, `static/` | `CatalogTests`, `test_catalog_new_coin_notified_once_with_indicative_estimate` |
+| État des pannes lu et écrit par plusieurs threads | Accès sous verrou, copies pour la lecture | `engine.py` | `test_failure_state_thread_safe_with_dashboard_reads` |
+| Jeton WhatToMine refusé réessayé en boucle ; quota du mois précédent appliqué | Blocage 24 h lié à l'empreinte du jeton ; compteur ignoré au changement de mois | `quotes.py` | `test_rejected_token_not_retried_but_new_token_is`, `test_pacing_follows_remaining_quota` |
+| Fichiers de log non fermés | `setup_logging` ferme les gestionnaires remplacés | `util.py` | suite exécutée sans aucun `ResourceWarning` |

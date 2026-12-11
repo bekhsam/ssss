@@ -42,6 +42,34 @@ class Watchdog(TmpHome):
         self.assertLess(time.time() - t0, 30)
 
 
+    def test_engine_crash_loop_is_rate_limited(self):
+        """Moteur qui plante en boucle : apres max_engine_restarts_per_hour arrets, pause longue (jamais de boucle rapide)."""
+        util.atomic_write_json(cfgmod.config_path(), {"watchdog": {"max_engine_restarts_per_hour": 3,
+                                                                   "engine_cooldown_s": 999,
+                                                                   "restart_backoff_s": [1, 2, 3]}})
+        sleeps = []
+        watchdog.run(python=self._script("exit 9\n"), max_cycles=6, sleep=sleeps.append)
+        self.assertEqual([x for x in sleeps if x != watchdog.POLL_S], [1, 2, 999, 1, 2, 999])
+        from smartmining.db import Store
+        st = Store()
+        self.addCleanup(st.close)
+        self.assertEqual(st.query("select count(*) from events where kind='watchdog_cooldown'")[0][0], 2)
+
+    def test_orphan_miner_killed_when_engine_dies(self):
+        """Le moteur meurt (sous Linux le mineur est dans une autre session) : le watchdog tue le mineur orphelin."""
+        import subprocess
+        from helpers import FAKE_MINER
+        from smartmining.db import Store
+        miner = subprocess.Popen([sys.executable, FAKE_MINER, "--mode", "silent"], start_new_session=True)
+        self.addCleanup(lambda: miner.poll() is None and miner.kill())
+        st = Store()
+        self.addCleanup(st.close)
+        st.set("miner_process", {"pid": miner.pid, "exe": sys.executable, "profile": "rvn", "confirmed": False})
+        watchdog.run(python=self._script("exit 9\n"), max_cycles=1, sleep=lambda s: None)
+        self.assertIsNotNone(miner.wait(timeout=10))
+        self.assertEqual(st.query("select count(*) from events where kind='orphan_killed'")[0][0], 1)
+
+
 class Wizard(TmpHome):
     def test_scripted_setup_stays_in_observation(self):
         def inp(prompt=""):
@@ -64,6 +92,47 @@ class Wizard(TmpHome):
                             getpw=lambda p="": "")
         self.assertNotIn("ETC", cfgmod.load()["wallets"])
         self.assertTrue(any("CLE PRIVEE" in o for o in out))
+
+
+class Cli(TmpHome):
+    def test_catalog_command_separates_categories(self):
+        import contextlib
+        import io
+        from helpers import FIAT
+        from smartmining.__main__ import main
+        from smartmining.db import Store
+        from smartmining.quotes import QuoteService
+        cfg = cfgmod._merge(cfgmod.DEFAULTS, {"wallets": {"RVN": {"address": RVN_ADDR}}})
+        cfg["profiles"] = [cfgmod._merge(cfgmod.PROFILE_DEFAULTS, {
+            "id": "rvn-rigel", "coin": "Ravencoin", "tag": "RVN", "algorithm": "KawPow", "miner": "rigel", "exe": sys.executable,
+            "enabled": True, "hashrate": 25, "hashrate_unit": "MH", "pools": [{"url": "stratum+tcp://rvn.2miners.com:6060"}],
+            "args": ["-o", "{pool}", "-u", "{wallet}"]})]
+        cfgmod.save(cfg)
+        neox = {"tag": "NEOX", "algorithm": "KawPow", "block_time": 60, "block_reward": 500, "nethash": 1e12,
+                "exchange_rate": 1e-9, "exchange_rate_vol": 0.5, "timestamp": time.time()}
+        st = Store()
+        self.addCleanup(st.close)
+        snap = QuoteService(cfg["quotes"], {}, st, fetch=lambda u, ua: FIAT if "coinbase" in u else wtm_payload(Neoxa=neox)
+                            ).fetch_snapshot(cfg["profiles"])
+        st.set("last_quotes", snap.to_dict())
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(main(["catalog"]), 0)
+        out = buf.getvalue()
+        self.assertIn("OPERATIONNELS (1)", out)
+        self.assertIn("PRL PearlHash [modele] manque : profil, wallet, benchmark", out)
+        self.assertRegex(out, r"NEOX KawPow -> rigel, srbminer \(aucun profil, INDICATIF [\d.]+ \$/j \(benchmark rvn-rigel")
+
+    def test_unblock_command_requests_engine(self):
+        import contextlib
+        import io
+        from smartmining.__main__ import main
+        from smartmining.db import Store
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["unblock"]), 0)
+        st = Store()
+        self.addCleanup(st.close)
+        self.assertIsNotNone(st.get("unblock_request"))
 
 
 def load_v5(name):

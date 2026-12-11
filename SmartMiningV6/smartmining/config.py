@@ -20,8 +20,10 @@ DEFAULTS: dict = {
     "mining_authorized": False,
     "authorization": {"at": "", "checks": []},
     "quotes": {
-        "source": "whattomine",
-        "url": "https://whattomine.com/coins.json",
+        "source": "auto",                                   # auto | whattomine-legacy | whattomine-v1
+        "url": "https://whattomine.com/coins.json",         # interface historique (sans cle)
+        "v1_url": "https://whattomine.com/api/v1",          # API documentee (jeton dans secrets.dat)
+        "v1_min_interval_s": 1800,                          # espacement minimal des appels /calculate (quota)
         "fiat_url": "https://api.coinbase.com/v2/exchange-rates?currency=BTC",
         "refresh_s": 300,
         "stale_s": 900,
@@ -90,7 +92,11 @@ DEFAULTS: dict = {
         "bufferbloat_target": "1.1.1.1:443",
     },
     "watchdog": {"heartbeat_timeout_s": 120, "stall_timeout_s": 600, "max_restarts_per_hour": 6,
-                 "restart_backoff_s": [10, 30, 60, 180, 300]},
+                 "restart_backoff_s": [10, 30, 60, 180, 300],
+                 "block_s": 3600,                     # blocage d'un profil apres max_restarts_per_hour pannes
+                 "max_blocks_per_day": 3,             # au-dela : blocage DEFINITIF (deblocage manuel /unblock)
+                 "max_engine_restarts_per_hour": 5,   # watchdog : relances du moteur avant pause longue
+                 "engine_cooldown_s": 3600},
     "telegram": {"enabled": False, "allowed_chat_ids": [], "daily_report_hour": 20, "alert_cooldown_s": 900},
     "dashboard": {"enabled": True, "port": 8765},
     "pool_poll_s": 900,
@@ -190,10 +196,22 @@ def validate(cfg: dict) -> None:
     _num(cfg, "optimizer.min_pct", 50, 100)
     _num(cfg, "optimizer.step_pct", 1, 15)
     _num(cfg, "dashboard.port", 1024, 65535)
+    _num(cfg, "watchdog.max_restarts_per_hour", 1, 30)
+    _num(cfg, "watchdog.block_s", 60, 7 * 86400)
+    _num(cfg, "watchdog.max_blocks_per_day", 1, 24)
+    _num(cfg, "watchdog.max_engine_restarts_per_hour", 1, 60)
+    _num(cfg, "watchdog.engine_cooldown_s", 60, 86400)
+    bo = cfg["watchdog"]["restart_backoff_s"]
+    if not bo or any(not isinstance(x, (int, float)) or x < 1 for x in bo):
+        raise ConfigError("watchdog.restart_backoff_s : liste de delais >= 1 s")
     if cfg["quotes"]["price_mode"] not in ("current", "24h", "conservative"):
         raise ConfigError("quotes.price_mode : current | 24h | conservative")
-    if not str(cfg["quotes"]["url"]).startswith("https://"):
-        raise ConfigError("quotes.url doit etre en HTTPS")
+    for k in ("url", "v1_url", "fiat_url"):
+        if not str(cfg["quotes"][k]).startswith("https://"):
+            raise ConfigError(f"quotes.{k} doit etre en HTTPS")
+    if cfg["quotes"]["source"] not in ("auto", "whattomine", "whattomine-legacy", "whattomine-v1"):
+        raise ConfigError("quotes.source : auto | whattomine-legacy | whattomine-v1")
+    _num(cfg, "quotes.v1_min_interval_s", 300, 86400)
     ids = set()
     for p in cfg["profiles"]:
         validate_profile(p)

@@ -145,9 +145,11 @@ class _Job:
         if h and k32.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
             self.handle = h
 
-    def assign(self, pid: int) -> bool:
+    def assign(self, pid: int, handle=None) -> bool:
         if not self.handle:
             return False
+        if handle:   # handle detenu par Popen : pas de course avec un PID reutilise
+            return bool(self.k32.AssignProcessToJobObject(self.handle, int(handle)))
         ph = self.k32.OpenProcess(0x0001 | 0x0100, False, pid)  # TERMINATE | SET_QUOTA
         if not ph:
             return False
@@ -264,7 +266,9 @@ class MinerProcess:
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 creationflags=flags, **({} if IS_WINDOWS else {"start_new_session": True}))
         self.job = _Job()
-        self.job.assign(self.proc.pid)
+        if self.job.handle and not self.job.assign(self.proc.pid, getattr(self.proc, "_handle", None)):
+            log.warning("Job Object refuse pour le PID %s : arret par taskkill /T", self.proc.pid)
+            self.job.close()   # sinon TerminateJobObject ne tuerait rien
         self.started = time.time()
         self.health = Health(state="starting", last_share_ts=self.started, last_output_ts=self.started)
         self._reader = threading.Thread(target=self._read_output, daemon=True, name=f"log-{self.profile['id']}")
@@ -346,11 +350,18 @@ class MinerProcess:
     def stop(self, timeout=15) -> None:
         if self.proc is None:
             return
+        # Toujours tuer l'arbre, meme si le processus principal est deja mort (plantage) : un mineur peut
+        # laisser des processus enfants (Job Object sous Windows, groupe de processus sous Linux).
+        if self.job and self.job.handle:
+            self.job.terminate()
+        elif self.alive():
+            kill_tree(self.proc.pid)
+        elif not IS_WINDOWS:
+            try:   # chef de groupe mort : seulement le groupe (jamais os.kill sur un PID peut-etre reutilise)
+                os.killpg(self.proc.pid, 9)
+            except OSError:
+                pass
         if self.alive():
-            if self.job and self.job.handle:
-                self.job.terminate()
-            else:
-                kill_tree(self.proc.pid)
             try:
                 self.proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
@@ -361,9 +372,15 @@ class MinerProcess:
                     log.error("Le mineur PID %s ne s'arrete pas", self.proc.pid)
         if self.job:
             self.job.close()
-        try:
-            if self.proc.stdout:
-                self.proc.stdout.close()
-        except Exception:
-            pass
+        if self._reader is not None:
+            self._reader.join(timeout=3)          # fin du flux de sortie avant fermeture du tube
+        if self._reader is not None and self._reader.is_alive():
+            # Un processus survivant garde le tube ouvert : close() bloquerait derriere le lecteur.
+            log.error("Sortie du mineur %s encore ouverte (processus enfant survivant ?)", self.profile.get("id"))
+        else:
+            try:
+                if self.proc.stdout:
+                    self.proc.stdout.close()
+            except Exception:
+                pass
         self.health.state = "stopped"

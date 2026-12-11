@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from helpers import FAKE_MINER, TmpHome, free_port
+from helpers import wait_until, FAKE_MINER, TmpHome, free_port
 
 from smartmining import config as cfgmod, installer, network, pools, telegram, util
 from smartmining.db import Store
@@ -146,6 +146,16 @@ class MinerStatsParsing(unittest.TestCase):
         self.assertEqual(parse_stats(trex).accepted, 11)
 
 
+def _gone(pid: int) -> bool:
+    """Processus termine (absent ou zombie en attente de recuperation par init)."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except OSError:
+        return True
+
+
+@unittest.skipIf(sys.platform == "win32", "test POSIX (le Job Object Windows est verifie sur la machine cible)")
 class MinerProcessTests(TmpHome):
     def _miner(self, mode, stall=3, grace=1):
         port = free_port()
@@ -158,7 +168,8 @@ class MinerProcessTests(TmpHome):
 
     def test_normal_running(self):
         m = self._miner("normal")
-        time.sleep(2.0)
+        # attendre l'API ET plusieurs shares (demarrage du sous-processus de duree variable)
+        wait_until(lambda: m.poll().accepted > 2 and m.last_stats is not None and m.last_stats.ok)
         h = m.poll()
         self.assertEqual(h.state, "running")
         self.assertGreater(h.accepted, 2)
@@ -179,8 +190,30 @@ class MinerProcessTests(TmpHome):
 
     def test_crash_detected(self):
         m = self._miner("crash")
-        time.sleep(2.0)
+        self.assertEqual(m.poll().state, "starting")
+        # on attend la fin reelle du processus (et non une duree fixe), puis on verifie le diagnostic
+        self.assertTrue(wait_until(lambda: not m.alive()), "le faux mineur aurait du quitter (code 7)")
+        h = m.poll()
+        self.assertEqual(h.state, "crashed")
+        self.assertIn("7", h.reason)                     # code de sortie rapporte
+
+    def test_stop_after_crash_kills_leftover_children(self):
+        """Un mineur qui plante en laissant un processus enfant : stop() tue tout le groupe."""
+        child_pid_file = self.home / "child.pid"
+        code = ("import subprocess,sys,time;"
+                "c=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']);"
+                f"open({str(child_pid_file)!r},'w').write(str(c.pid));sys.exit(5)")
+        m = MinerProcess({"id": "t", "tag": "RVN"}, [sys.executable, "-c", code], self.home / "logs", api_url=None)
+        m.start()
+        self.addCleanup(m.stop)
+        self.assertTrue(wait_until(lambda: not m.alive() and child_pid_file.exists() and child_pid_file.read_text()))
+        child = int(child_pid_file.read_text())
+        self.assertTrue(os.path.exists(f"/proc/{child}"))
         self.assertEqual(m.poll().state, "crashed")
+        t0 = time.monotonic()
+        m.stop()
+        self.assertLess(time.monotonic() - t0, 10)       # stop() ne reste jamais bloque sur le tube de sortie
+        self.assertTrue(wait_until(lambda: _gone(child), timeout=10), "processus enfant toujours vivant")
 
     def test_stop_kills_process(self):
         m = self._miner("normal")
@@ -312,6 +345,7 @@ class Network(TmpHome):
 
     def test_watchdog_transitions_and_best_pool(self):
         st = Store()
+        self.addCleanup(st.close)
         up = {"good": True}
 
         def probe(host, port, timeout):
@@ -344,6 +378,7 @@ class Pools(TmpHome):
         self.assertAlmostEqual(a["balance"], 0.15)
         self.assertEqual(a["payments"][0]["amount"], 1.0)
         st = Store()
+        self.addCleanup(st.close)
         self.assertTrue(pools.first_sync(st, "RVN"))
         self.assertEqual(len(pools.record(st, "RVN", "2miners", a, 1.0)), 1)
         self.assertEqual(len(pools.record(st, "RVN", "2miners", a, 1.0)), 0)
@@ -397,13 +432,15 @@ class Telegram(TmpHome):
         calls = []
         fake = FakeTelegram([self.upd(1, 111, "/status"), self.upd(2, 999, "/pause"), self.upd(3, 111, "/pause@bot"),
                              self.upd(4, 111, "bonjour"), self.upd(5, 111, "/help"), self.upd(6, 111, "/inconnue")])
-        bot = telegram.TelegramBot(TOKEN, [111], lambda c: calls.append(c) or f"ok {c}", opener=fake, store=Store())
+        st = Store()
+        self.addCleanup(st.close)
+        bot = telegram.TelegramBot(TOKEN, [111], lambda c: calls.append(c) or f"ok {c}", opener=fake, store=st)
         self.assertEqual(bot.poll_once(0), 6)
         self.assertEqual(calls, ["/status", "/pause"])            # le chat 999 n'est jamais servi
         self.assertTrue(all(c == "111" for c, _ in fake.sent))
         self.assertIn("/restart", fake.sent[2][1])
         self.assertEqual(bot.offset, 7)
-        self.assertEqual(Store().get("telegram_offset"), 7)
+        self.assertEqual(st.get("telegram_offset"), 7)
 
     def test_token_never_leaks(self):
         bot = telegram.TelegramBot(TOKEN, [1], lambda c: "", opener=FakeTelegram(fail=True))
@@ -495,6 +532,7 @@ class Dashboard(TmpHome):
         port = free_port()
         e = E()
         srv = serve(e, port)
+        self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         base = f"http://127.0.0.1:{port}"
         html = urllib.request.urlopen(base + "/").read().decode()
@@ -503,6 +541,7 @@ class Dashboard(TmpHome):
         with self.assertRaises(urllib.error.HTTPError) as cm:
             urllib.request.urlopen(urllib.request.Request(base + "/api/pause", data=b"", method="POST"))
         self.assertEqual(cm.exception.code, 403)
+        cm.exception.close()
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(urllib.request.Request(base + "/api/state", headers={"Host": "evil.example"}))
         urllib.request.urlopen(urllib.request.Request(base + "/api/pause", data=b"", method="POST", headers={"X-Token": token}))

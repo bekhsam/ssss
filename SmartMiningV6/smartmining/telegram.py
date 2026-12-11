@@ -19,6 +19,7 @@ COMMANDS = {
     "/status": "etat general", "/profit": "classement et estimations", "/wallet": "adresses, soldes, versements",
     "/gpu": "temperatures, puissance, hashrate", "/network": "latence pools, incidents",
     "/pause": "suspendre le minage", "/resume": "reprendre le minage", "/restart": "redemarrer le mineur",
+    "/unblock": "debloquer les profils bloques apres pannes repetees",
     "/report": "statistiques 24 h / 7 j / 30 j", "/help": "aide",
 }
 

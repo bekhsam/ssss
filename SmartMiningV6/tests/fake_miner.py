@@ -6,6 +6,9 @@ Usage : fake_miner.py --api-port N --mode normal|stall|crash|silent [--wallet X]
  crash  : quitte avec le code 7 apres 1 s
  silent : vivant, aucune sortie, aucune API (mineur fige)
 """
+import os
+import time as _t
+_t.sleep(float(os.environ.get("FAKE_MINER_STARTUP_DELAY", "0")))   # emule un demarrage lent (bac a sable, antivirus)
 import argparse
 import http.server
 import json

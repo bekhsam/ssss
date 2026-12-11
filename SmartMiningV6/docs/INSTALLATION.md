@@ -38,7 +38,8 @@ Aucune intervention n'est nécessaire. Raccourcis et commandes disponibles :
 - Tableau de bord : http://127.0.0.1:8765/ (accessible uniquement depuis ce PC).
 - `PAUSE.cmd` / `RESUME.cmd` : la pause est conservée après un redémarrage.
 - `STOP.cmd` : arrêt complet. `START.cmd` : redémarrage.
-- Telegram : `/status /profit /wallet /gpu /network /pause /resume /restart /report /help`.
+- Telegram : `/status /profit /wallet /gpu /network /pause /resume /restart /unblock /report /help`. `/unblock` est le seul moyen de lever un blocage **définitif** de profil après des pannes répétées (équivalent : `python -m smartmining unblock`).
+- Jeton de l'API WhatToMine v1 (facultatif) : demandé par l'assistant, stocké chiffré. Sans jeton, l'interface publique `coins.json` est utilisée.
 - Gaming Mode : automatique. Le minage s'arrête dès qu'un jeu est détecté, puis reprend 60 s après sa fermeture, après une nouvelle analyse de rentabilité.
 
 ## 6. Autonomie après une coupure de courant
