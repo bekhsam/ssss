@@ -1,0 +1,180 @@
+test_http_security (test_components.Dashboard.test_http_security) ... ok
+test_engine_pid (test_components.Gaming.test_engine_pid) ... ok
+test_fullscreen_and_gamepad (test_components.Gaming.test_fullscreen_and_gamepad) ... ok
+test_game_dir (test_components.Gaming.test_game_dir) ... ok
+test_gpu_3d_two_samples_and_miner_excluded (test_components.Gaming.test_gpu_3d_two_samples_and_miner_excluded) ... ok
+test_launcher_ignored (test_components.Gaming.test_launcher_ignored) ... ok
+test_user_input_option (test_components.Gaming.test_user_input_option) ... ok
+test_hash_in_release_notes (test_components.Installer.test_hash_in_release_notes) ... ok
+test_mismatch_and_unverified_refused (test_components.Installer.test_mismatch_and_unverified_refused) ... ok
+test_verified_install_and_integrity (test_components.Installer.test_verified_install_and_integrity) ... ok
+test_zip_slip (test_components.Installer.test_zip_slip) ... ok
+test_crash_detected (test_components.MinerProcessTests.test_crash_detected) ... ok
+test_normal_running (test_components.MinerProcessTests.test_normal_running) ... ok
+test_orphan_cleanup_checks_image (test_components.MinerProcessTests.test_orphan_cleanup_checks_image) ... ok
+test_stall_detected_while_alive (test_components.MinerProcessTests.test_stall_detected_while_alive) ... ok
+test_stop_after_crash_kills_leftover_children (test_components.MinerProcessTests.test_stop_after_crash_kills_leftover_children)
+Un mineur qui plante en laissant un processus enfant : stop() tue tout le groupe. ... ok
+test_stop_kills_process (test_components.MinerProcessTests.test_stop_kills_process) ... ok
+test_formats (test_components.MinerStatsParsing.test_formats) ... ok
+test_dns_failure_classified (test_components.Network.test_dns_failure_classified) ... ok
+test_real_local_tcp (test_components.Network.test_real_local_tcp) ... ok
+test_watchdog_transitions_and_best_pool (test_components.Network.test_watchdog_transitions_and_best_pool) ... ok
+test_errors_rollback_and_floor (test_components.Optimizer.test_errors_rollback_and_floor) ... ok
+test_nvidia_control_errors (test_components.Optimizer.test_nvidia_control_errors) ... ok
+test_steps_down_then_rollback (test_components.Optimizer.test_steps_down_then_rollback) ... ok
+test_fetch_rules (test_components.Pools.test_fetch_rules) ... ok
+test_generic (test_components.Pools.test_generic) ... ok
+test_parse_and_dedupe (test_components.Pools.test_parse_and_dedupe) ... ok
+test_alert_cooldown (test_components.Telegram.test_alert_cooldown) ... ok
+test_commands_and_authorization (test_components.Telegram.test_commands_and_authorization) ... Commande Telegram refusee depuis un chat non autorise
+ok
+test_token_never_leaks (test_components.Telegram.test_token_never_leaks) ... ok
+test_hwinfo (test_components.Telemetry.test_hwinfo) ... ok
+test_nvsmi_missing (test_components.Telemetry.test_nvsmi_missing) ... ok
+test_parse_nvsmi_na (test_components.Telemetry.test_parse_nvsmi_na) ... ok
+test_sensor_fusion_hwinfo (test_components.Telemetry.test_sensor_fusion_hwinfo) ... ok
+test_sensor_fusion_miner (test_components.Telemetry.test_sensor_fusion_miner) ... ok
+test_incoherent_sensor (test_components.Thermal.test_incoherent_sensor) ... ok
+test_stale_sensor_and_fan (test_components.Thermal.test_stale_sensor_and_fan) ... ok
+test_thresholds_and_hysteresis (test_components.Thermal.test_thresholds_and_hysteresis) ... ok
+test_vram_missing_refused_and_probation (test_components.Thermal.test_vram_missing_refused_and_probation) ... ok
+test_from_store (test_core.Backtest.test_from_store) ... ok
+test_synthetic (test_core.Backtest.test_synthetic) ... ok
+test_too_short (test_core.Backtest.test_too_short) ... ok
+test_bad_thresholds (test_core.Config.test_bad_thresholds) ... ok
+test_corrupted_json (test_core.Config.test_corrupted_json) ... ok
+test_defaults_valid (test_core.Config.test_defaults_valid) ... ok
+test_profile_rules (test_core.Config.test_profile_rules) ... ok
+test_render_args (test_core.Config.test_render_args) ... ok
+test_secrets_roundtrip_and_redaction (test_core.Config.test_secrets_roundtrip_and_redaction) ... ok
+test_concurrent_writes (test_core.DbTests.test_concurrent_writes) ... ok
+test_corrupt_db_recovered (test_core.DbTests.test_corrupt_db_recovered) ... ok
+test_dangling_sessions_closed (test_core.DbTests.test_dangling_sessions_closed) ... ok
+test_instance_lock (test_core.DbTests.test_instance_lock) ... ok
+test_persistence_and_stats (test_core.DbTests.test_persistence_and_stats) ... ok
+test_conservative_uses_worst (test_core.Profit.test_conservative_uses_worst) ... ok
+test_corrupted_payloads (test_core.Profit.test_corrupted_payloads) ... ok
+test_exclusions (test_core.Profit.test_exclusions) ... ok
+test_formula (test_core.Profit.test_formula) ... ok
+test_rank_order (test_core.Profit.test_rank_order) ... ok
+test_rejects_reduce (test_core.Profit.test_rejects_reduce) ... ok
+test_units (test_core.Profit.test_units) ... ok
+test_confirmation_resets (test_core.SwitcherTests.test_confirmation_resets) ... ok
+test_current_excluded_switches_now (test_core.SwitcherTests.test_current_excluded_switches_now) ... ok
+test_empty (test_core.SwitcherTests.test_empty) ... ok
+test_max_switches (test_core.SwitcherTests.test_max_switches) ... ok
+test_start_and_hysteresis (test_core.SwitcherTests.test_start_and_hysteresis) ... ok
+test_state_roundtrip (test_core.SwitcherTests.test_state_roundtrip) ... ok
+test_corrupted_ergo (test_core.Wallets.test_corrupted_ergo) ... ok
+test_keccak (test_core.Wallets.test_keccak) ... ok
+test_known_vectors (test_core.Wallets.test_known_vectors) ... ok
+test_lowercase_evm_needs_confirmation (test_core.Wallets.test_lowercase_evm_needs_confirmation) ... ok
+test_private_key_refused (test_core.Wallets.test_private_key_refused) ... ok
+test_rvn_network (test_core.Wallets.test_rvn_network) ... ok
+test_unknown_coin_excluded_until_format (test_core.Wallets.test_unknown_coin_excluded_until_format) ... ok
+test_bounded_relaunches_per_day (test_engine.EngineTest.test_bounded_relaunches_per_day)
+Pire cas : mineur qui plante toujours. Nombre total de lancements borne sur 48 h simulees. ... ok
+test_catalog_new_coin_notified_once_with_indicative_estimate (test_engine.EngineTest.test_catalog_new_coin_notified_once_with_indicative_estimate) ... ok
+test_cli_unblock_request (test_engine.EngineTest.test_cli_unblock_request) ... ok
+test_crash_backoff_and_block (test_engine.EngineTest.test_crash_backoff_and_block) ... ok
+test_crash_recovery_kills_orphan_and_closes_sessions (test_engine.EngineTest.test_crash_recovery_kills_orphan_and_closes_sessions) ... Mineur orphelin tue : {'pid': 9617, 'exe': '/usr/local/bin/python3', 'profile': 'rvn'}
+ok
+test_engine_uses_v1_when_token_present (test_engine.EngineTest.test_engine_uses_v1_when_token_present) ... ok
+test_escalation_to_permanent_block (test_engine.EngineTest.test_escalation_to_permanent_block) ... ok
+test_failure_state_survives_engine_restart (test_engine.EngineTest.test_failure_state_survives_engine_restart) ... ok
+test_failure_state_thread_safe_with_dashboard_reads (test_engine.EngineTest.test_failure_state_thread_safe_with_dashboard_reads)
+Le tableau de bord et le thread des cotations lisent les blocages pendant que la boucle les ecrit. ... ok
+test_gaming_mode_stops_restores_and_resumes (test_engine.EngineTest.test_gaming_mode_stops_restores_and_resumes) ... ok
+test_launch_best_and_measure (test_engine.EngineTest.test_launch_best_and_measure) ... ok
+test_launch_confirmed_after_first_share (test_engine.EngineTest.test_launch_confirmed_after_first_share) ... ok
+test_missing_telemetry_blocks (test_engine.EngineTest.test_missing_telemetry_blocks) ... ok
+test_network_outage_recorded (test_engine.EngineTest.test_network_outage_recorded) ... ok
+test_observation_mode_never_launches (test_engine.EngineTest.test_observation_mode_never_launches) ... ok
+test_obsolete_legacy_source_alerts_and_invents_nothing (test_engine.EngineTest.test_obsolete_legacy_source_alerts_and_invents_nothing) ... ok
+test_pause_persists_across_restart (test_engine.EngineTest.test_pause_persists_across_restart) ... ok
+test_payout_notification (test_engine.EngineTest.test_payout_notification) ... ok
+test_stale_quotes_grace_then_stop (test_engine.EngineTest.test_stale_quotes_grace_then_stop) ... Cotations indisponibles : reseau coupe
+ok
+test_stall_switches_pool (test_engine.EngineTest.test_stall_switches_pool) ... ok
+test_switch_after_confirmation (test_engine.EngineTest.test_switch_after_confirmation) ... ok
+test_thermal_stop_and_resume (test_engine.EngineTest.test_thermal_stop_and_resume) ... ok
+test_unconfirmed_launch_counts_as_failure_after_engine_death (test_engine.EngineTest.test_unconfirmed_launch_counts_as_failure_after_engine_death) ... ok
+test_vram_from_miner_used_in_same_tick (test_engine.EngineTest.test_vram_from_miner_used_in_same_tick)
+Regression : la VRAM lue dans l'API du mineur est prise en compte dans le MEME tour (pas un tour de retard). ... ok
+test_vram_never_readable_stops (test_engine.EngineTest.test_vram_never_readable_stops) ... ok
+test_vram_only_from_miner (test_engine.EngineTest.test_vram_only_from_miner) ... ok
+test_catalog_command_separates_categories (test_misc.Cli.test_catalog_command_separates_categories) ... ok
+test_unblock_command_requests_engine (test_misc.Cli.test_unblock_command_requests_engine) ... ok
+test_2miners_api_live (test_misc.LiveReadOnly.test_2miners_api_live) ... skipped 'tests reseau reels : SMARTMINING_LIVE=1'
+test_coinbase_live (test_misc.LiveReadOnly.test_coinbase_live) ... skipped 'tests reseau reels : SMARTMINING_LIVE=1'
+test_github_miner_release_live (test_misc.LiveReadOnly.test_github_miner_release_live) ... skipped 'tests reseau reels : SMARTMINING_LIVE=1'
+test_whattomine_live (test_misc.LiveReadOnly.test_whattomine_live) ... skipped 'tests reseau reels : SMARTMINING_LIVE=1'
+test_v5_rank_finds_nothing_in_coins_json_structure (test_misc.V5AuditEvidence.test_v5_rank_finds_nothing_in_coins_json_structure) ... ok
+test_v5_thresholds_hardcoded (test_misc.V5AuditEvidence.test_v5_thresholds_hardcoded) ... ok
+test_v5_vram_na_blocks_forever (test_misc.V5AuditEvidence.test_v5_vram_na_blocks_forever) ... ok
+test_clean_exit_stops (test_misc.Watchdog.test_clean_exit_stops) ... 2026-12-11 18:13:03,367 INFO smartmining.watchdog: Moteur lance (PID 9690)
+2026-12-11 18:13:03,367 INFO smartmining.watchdog: Moteur arrete proprement.
+ok
+test_engine_crash_loop_is_rate_limited (test_misc.Watchdog.test_engine_crash_loop_is_rate_limited)
+Moteur qui plante en boucle : apres max_engine_restarts_per_hour arrets, pause longue (jamais de boucle rapide). ... 2026-12-11 18:13:03,380 INFO smartmining.watchdog: Moteur lance (PID 9691)
+2026-12-11 18:13:03,382 WARNING smartmining.watchdog: Moteur interrompu (sortie code 9) : relance dans 1 s
+2026-12-11 18:13:03,399 INFO smartmining.watchdog: Moteur lance (PID 9692)
+2026-12-11 18:13:03,400 WARNING smartmining.watchdog: Moteur interrompu (sortie code 9) : relance dans 2 s
+2026-12-11 18:13:03,411 INFO smartmining.watchdog: Moteur lance (PID 9693)
+2026-12-11 18:13:03,411 ERROR smartmining.watchdog: Moteur interrompu 3 fois en 1 h (sortie code 9) : pause de 999 s avant nouvelle tentative
+2026-12-11 18:13:03,419 INFO smartmining.watchdog: Moteur lance (PID 9694)
+2026-12-11 18:13:03,420 WARNING smartmining.watchdog: Moteur interrompu (sortie code 9) : relance dans 1 s
+2026-12-11 18:13:03,439 INFO smartmining.watchdog: Moteur lance (PID 9695)
+2026-12-11 18:13:03,440 WARNING smartmining.watchdog: Moteur interrompu (sortie code 9) : relance dans 2 s
+2026-12-11 18:13:03,451 INFO smartmining.watchdog: Moteur lance (PID 9696)
+2026-12-11 18:13:03,451 ERROR smartmining.watchdog: Moteur interrompu 3 fois en 1 h (sortie code 9) : pause de 999 s avant nouvelle tentative
+ok
+test_kills_frozen_engine (test_misc.Watchdog.test_kills_frozen_engine) ... 2026-12-11 18:13:03,467 INFO smartmining.watchdog: Moteur lance (PID 9697)
+2026-12-11 18:13:04,478 WARNING smartmining.watchdog: Moteur interrompu (moteur fige (1 s sans heartbeat)) : relance dans 10 s
+ok
+test_orphan_miner_killed_when_engine_dies (test_misc.Watchdog.test_orphan_miner_killed_when_engine_dies)
+Le moteur meurt (sous Linux le mineur est dans une autre session) : le watchdog tue le mineur orphelin. ... 2026-12-11 18:13:05,007 INFO smartmining.watchdog: Moteur lance (PID 9700)
+2026-12-11 18:13:05,007 WARNING smartmining.watchdog: Mineur orphelin tue par le watchdog : {'pid': 9699, 'exe': '/usr/local/bin/python3', 'profile': 'rvn', 'confirmed': False}
+2026-12-11 18:13:05,008 WARNING smartmining.watchdog: Moteur interrompu (sortie code 9) : relance dans 10 s
+ok
+test_restarts_after_crash (test_misc.Watchdog.test_restarts_after_crash) ... 2026-12-11 18:13:05,019 INFO smartmining.watchdog: Moteur lance (PID 9701)
+2026-12-11 18:13:05,021 WARNING smartmining.watchdog: Moteur interrompu (sortie code 9) : relance dans 10 s
+2026-12-11 18:13:05,047 INFO smartmining.watchdog: Moteur lance (PID 9702)
+2026-12-11 18:13:05,047 WARNING smartmining.watchdog: Moteur interrompu (sortie code 9) : relance dans 30 s
+2026-12-11 18:13:05,059 INFO smartmining.watchdog: Moteur lance (PID 9703)
+2026-12-11 18:13:05,059 WARNING smartmining.watchdog: Moteur interrompu (sortie code 9) : relance dans 60 s
+ok
+test_private_key_rejected_in_wizard (test_misc.Wizard.test_private_key_rejected_in_wizard) ... ok
+test_scripted_setup_stays_in_observation (test_misc.Wizard.test_scripted_setup_stays_in_observation) ... ok
+test_algorithm_compatibility_from_readmes (test_sources.CatalogTests.test_algorithm_compatibility_from_readmes) ... ok
+test_classification (test_sources.CatalogTests.test_classification) ... ok
+test_exclusions (test_sources.EstimateV1Tests.test_exclusions) ... ok
+test_inconsistent_api_revenue_excluded (test_sources.EstimateV1Tests.test_inconsistent_api_revenue_excluded) ... ok
+test_network_share_guard (test_sources.EstimateV1Tests.test_network_share_guard) ... ok
+test_revenue_from_api_with_our_fees (test_sources.EstimateV1Tests.test_revenue_from_api_with_our_fees) ... ok
+test_official_pool_endpoints (test_sources.PearlPoolTests.test_official_pool_endpoints) ... ok
+test_reference_hashrate_never_prefilled (test_sources.PearlPoolTests.test_reference_hashrate_never_prefilled) ... ok
+test_rendered_args_match_documented_srbminer_command (test_sources.PearlPoolTests.test_rendered_args_match_documented_srbminer_command) ... ok
+test_auto_falls_back_to_legacy_on_quota (test_sources.QuoteServiceTests.test_auto_falls_back_to_legacy_on_quota) ... 2026-12-11 18:13:05,082 WARNING smartmining.quotes: API v1 indisponible (quota WhatToMine epuise (HTTP 429)) : repli sur coins.json
+ok
+test_auto_rejected_token_falls_back_without_hammering (test_sources.QuoteServiceTests.test_auto_rejected_token_falls_back_without_hammering) ... 2026-12-11 18:13:05,088 WARNING smartmining.quotes: API v1 indisponible (acces API refuse (HTTP 403 : offre sans acces API ?)) : repli sur coins.json
+ok
+test_auto_with_token_uses_v1_and_paces_calls (test_sources.QuoteServiceTests.test_auto_with_token_uses_v1_and_paces_calls) ... ok
+test_auto_without_token_uses_legacy (test_sources.QuoteServiceTests.test_auto_without_token_uses_legacy) ... ok
+test_forced_v1_never_falls_back (test_sources.QuoteServiceTests.test_forced_v1_never_falls_back) ... ok
+test_legacy_obsolete_detected (test_sources.QuoteServiceTests.test_legacy_obsolete_detected) ... ok
+test_snapshot_roundtrip (test_sources.QuoteServiceTests.test_snapshot_roundtrip) ... ok
+test_auth_errors_and_obsolete (test_sources.V1ClientTests.test_auth_errors_and_obsolete) ... ok
+test_coins_cached_24h (test_sources.V1ClientTests.test_coins_cached_24h) ... ok
+test_documented_requests (test_sources.V1ClientTests.test_documented_requests) ... ok
+test_pacing_follows_remaining_quota (test_sources.V1ClientTests.test_pacing_follows_remaining_quota) ... ok
+test_quota_headers_and_429_retry_after (test_sources.V1ClientTests.test_quota_headers_and_429_retry_after) ... ok
+test_rejected_token_not_retried_but_new_token_is (test_sources.V1ClientTests.test_rejected_token_not_retried_but_new_token_is) ... ok
+test_remaining_zero_blocks_without_extra_call (test_sources.V1ClientTests.test_remaining_zero_blocks_without_extra_call) ... ok
+test_token_never_logged (test_sources.V1ClientTests.test_token_never_logged) ... ok
+
+----------------------------------------------------------------------
+Ran 139 tests in 23.035s
+
+OK (skipped=4)
