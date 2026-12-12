@@ -12,6 +12,10 @@ CREATE TABLE IF NOT EXISTS calls(
   status TEXT NOT NULL DEFAULT 'open', hit TEXT NOT NULL DEFAULT '',
   best_mult REAL NOT NULL DEFAULT 0, last_mult REAL, closed_at REAL);
 CREATE TABLE IF NOT EXISTS samples(call_id INTEGER NOT NULL, ts REAL NOT NULL, price REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS decisions(
+  id INTEGER PRIMARY KEY, mint TEXT NOT NULL, ts REAL NOT NULL, attempt INTEGER NOT NULL,
+  decision TEXT NOT NULL, confidence INTEGER, tokens_in INTEGER NOT NULL, tokens_out INTEGER NOT NULL,
+  transcript TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS samples_call ON samples(call_id, ts);
 """
 
@@ -80,3 +84,13 @@ class Db:
     def close_call(self, call_id: int, status: str) -> None:
         self._c.execute("UPDATE calls SET status=?, closed_at=? WHERE id=?", (status, time.time(), call_id))
         self._c.commit()
+
+    def add_decision(self, mint: str, attempt: int, decision: str, confidence: int, tin: int, tout: int,
+                     transcript: str) -> None:
+        self._c.execute("INSERT INTO decisions(mint,ts,attempt,decision,confidence,tokens_in,tokens_out,transcript)"
+                        " VALUES(?,?,?,?,?,?,?,?)", (mint, time.time(), attempt, decision, confidence, tin, tout, transcript))
+        self._c.commit()
+
+    def decision_summary(self) -> list[tuple]:
+        return list(self._c.execute(
+            "SELECT decision, COUNT(*), SUM(tokens_in), SUM(tokens_out) FROM decisions GROUP BY decision"))

@@ -45,9 +45,19 @@ class Config:
     poll_s: float
     track_hours: float
     no_price_timeout_min: float
+    committee_enabled: bool
+    anthropic_api_key: str
+    analyst_model: str
+    chief_model: str
+    committee_rounds: int
+    min_confidence: float
+    committee_max_per_hour: int
+    daily_token_budget: int
+    watch_recheck_s: float
 
 
 def load() -> Config:
+    committee_on = os.environ.get("COMMITTEE_ENABLED", "1") == "1"
     return Config(
         rpc_http=_req("SOLANA_RPC_HTTP"),
         rpc_ws=_req("SOLANA_RPC_WS"),
@@ -68,4 +78,13 @@ def load() -> Config:
         poll_s=_num("POLL_S", "30"),
         track_hours=_num("TRACK_HOURS", "24"),
         no_price_timeout_min=_num("NO_PRICE_TIMEOUT_MIN", "15"),
+        committee_enabled=committee_on,
+        anthropic_api_key=_req("ANTHROPIC_API_KEY") if committee_on else "",
+        analyst_model=os.environ.get("ANALYST_MODEL", "claude-haiku-5-5") or "claude-haiku-5-5",
+        chief_model=os.environ.get("CHIEF_MODEL", "claude-sonnet-5-5") or "claude-sonnet-5-5",
+        committee_rounds=max(1, min(2, int(_num("COMMITTEE_ROUNDS", "2")))),
+        min_confidence=_num("MIN_CONFIDENCE", "60"),
+        committee_max_per_hour=int(_num("COMMITTEE_MAX_PER_HOUR", "30")),
+        daily_token_budget=int(_num("DAILY_TOKEN_BUDGET", "3000000")),
+        watch_recheck_s=_num("WATCH_RECHECK_S", "180"),
     )

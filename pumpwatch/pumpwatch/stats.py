@@ -24,7 +24,10 @@ def main() -> None:
     import json
     import os
     db = Db(os.environ.get("DB_PATH", "pumpwatch.db") or "pumpwatch.db")
-    print(json.dumps(summarize(db.all_calls()), indent=2))
+    out = summarize(db.all_calls())
+    out["committee_decisions"] = [{"decision": d, "count": n, "tokens_in": ti, "tokens_out": to}
+                                  for d, n, ti, to in db.decision_summary()]
+    print(json.dumps(out, indent=2))
 
 
 if __name__ == "__main__":

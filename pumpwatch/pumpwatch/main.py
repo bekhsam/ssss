@@ -3,7 +3,12 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from . import checks, config, scanner, telegram, tracker
+import json
+from dataclasses import asdict
+
+from . import checks, committee as cmt, config, scanner, telegram, tracker
+from .budget import Budget
+from .llm import Claude
 from .db import Db
 from .prices import Prices
 from .rpc import Rpc
@@ -11,7 +16,35 @@ from .rpc import Rpc
 log = logging.getLogger("main")
 
 
-async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: set[str]) -> None:
+async def evaluate(cfg, committee: cmt.Committee | None, budget: Budget, prices: Prices, db: Db,
+                   launch, m: checks.Metrics):
+    """Returns the committee Decision, or None when the committee is disabled. Runs WATCH once more."""
+    if committee is None:
+        return None
+    decision = None
+    for attempt in (1, 2):
+        if not budget.allow():
+            log.warning("committee budget exhausted, skipping %s", launch.mint)
+            return cmt.Decision("REJECT", 0, [], [], "budget exhausted", ["skipped"])
+        budget.start_run()
+        snap = await prices.snapshot(launch.mint)
+        ev = {"mint": launch.mint, "metrics": asdict(m), "market": {k: v for k, v in (snap or {}).items()
+              if k not in ("name", "symbol", "websites", "socials")},
+              "token": {k: (snap or {}).get(k) for k in ("name", "symbol", "websites", "socials")}}
+        decision = await committee.run(ev)
+        budget.charge(decision.tokens_in + decision.tokens_out)
+        db.add_decision(launch.mint, attempt, decision.decision, decision.confidence, decision.tokens_in,
+                        decision.tokens_out, json.dumps(decision.transcript, ensure_ascii=False))
+        log.info("committee %s attempt %d: %s (%d) %s", launch.mint, attempt, decision.decision,
+                 decision.confidence, decision.downgrades)
+        if decision.decision != "WATCH" or attempt == 2:
+            break
+        await asyncio.sleep(cfg.watch_recheck_s)
+    return decision
+
+
+async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: set[str],
+                 committee: cmt.Committee | None, budget: Budget, prices: Prices) -> None:
     try:
         launch = await scanner.resolve_launch(rpc, cfg, sig)
         if not launch or launch.mint in seen:
@@ -23,7 +56,11 @@ async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: s
         if not v.passed:
             log.info("reject %s: %s", launch.mint, "; ".join(v.reasons))
             return
-        msg_id = await tg.send(telegram.alert_text(launch.mint, launch.creator, m),
+        decision = await evaluate(cfg, committee, budget, prices, db, launch, m)
+        if decision is not None and decision.decision != "GO":
+            log.info("not posting %s: committee %s", launch.mint, decision.decision)
+            return
+        msg_id = await tg.send(telegram.alert_text(launch.mint, launch.creator, m, decision),
                                buttons=telegram.keyboard([("📈 Live chart", telegram.dex_link(launch.mint))]))
         db.add_call(launch.mint, launch.creator, msg_id)
         await asyncio.sleep(cfg.recheck_delay_s)
@@ -42,6 +79,10 @@ async def run() -> None:
     cfg = config.load()
     rpc, tg = Rpc(cfg.rpc_http, cfg.rpc_concurrency), telegram.Telegram(cfg.bot_token, cfg.chat_id)
     db, prices = Db(cfg.db_path), Prices()
+    llm = Claude(cfg.anthropic_api_key) if cfg.committee_enabled else None
+    committee = (cmt.Committee(llm, cfg.analyst_model, cfg.chief_model, cfg.committee_rounds, cfg.min_confidence)
+                 if llm else None)
+    budget = Budget(cfg.committee_max_per_hour, cfg.daily_token_budget)
     q: asyncio.Queue[str] = asyncio.Queue()
     seen: set[str] = set()
     tasks: set[asyncio.Task] = set()
@@ -50,7 +91,7 @@ async def run() -> None:
     try:
         while True:
             sig = await q.get()
-            t = asyncio.create_task(handle(sig, cfg, rpc, tg, db, seen))
+            t = asyncio.create_task(handle(sig, cfg, rpc, tg, db, seen, committee, budget, prices))
             tasks.add(t)
             t.add_done_callback(tasks.discard)
     finally:
@@ -61,6 +102,8 @@ async def run() -> None:
         await rpc.aclose()
         await tg.aclose()
         await prices.aclose()
+        if llm:
+            await llm.aclose()
         db.close()
 
 

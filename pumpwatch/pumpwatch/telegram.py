@@ -63,8 +63,14 @@ class Telegram:
                                 files={"animation": ("milestone.gif", gif, "image/gif")})
 
 
-def alert_text(mint: str, creator: str, m) -> str:
+def alert_text(mint: str, creator: str, m, committee=None) -> str:
     e = html.escape
+    cm = ""
+    if committee is not None:
+        cm = (f"\n🧠 Committee: <b>{e(committee.decision)}</b> ({committee.confidence}/100)\n"
+              f"{e(committee.summary)}\n"
+              + "".join(f"+ {e(x)}\n" for x in committee.reasons[:2])
+              + "".join(f"! {e(x)}\n" for x in committee.risks[:2]))
     return (
         "🆕 <b>New pump.fun launch passed filters</b>\n"
         f"Mint: <code>{e(mint)}</code>\n"
@@ -73,6 +79,7 @@ def alert_text(mint: str, creator: str, m) -> str:
         f"Top10 (ex. largest account): {m.top10_pct:.1f}% | Dev: {m.dev_pct:.1f}%\n"
         f"Same-slot txs at creation: {m.same_slot_txs}\n"
         f"Dev history: {e(m.dev_history)}\n"
+        f"{cm}"
         f"https://pump.fun/coin/{e(mint)}\n\n{DISCLAIMER}"
     )
 
