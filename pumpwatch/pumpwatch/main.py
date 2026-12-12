@@ -102,7 +102,7 @@ async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: s
         if m2.dev_pct < m.dev_pct - 0.5:
             notes.append(f"dev balance dropped {m.dev_pct:.1f}% -> {m2.dev_pct:.1f}%")
         await tg.send(telegram.update_text(launch.mint, v2.passed and len(notes) == len(v2.reasons), notes),
-                      reply_to=msg_id)
+                      reply_to=msg_id, silent=True)
     except Exception:
         log.exception("handler failed for %s", sig)
 

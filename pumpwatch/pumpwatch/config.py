@@ -8,6 +8,22 @@ class ConfigError(Exception):
     pass
 
 
+def load_dotenv(path: str = ".env") -> None:
+    """Minimal .env reader. Real environment variables win over the file. Empty values stay unset."""
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except FileNotFoundError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip(), v.strip().strip('"').strip("'")
+        if v and k not in os.environ:
+            os.environ[k] = v
+
+
 def _req(name: str) -> str:
     v = os.environ.get(name, "").strip()
     if not v:
@@ -70,6 +86,7 @@ class Config:
 
 
 def load() -> Config:
+    load_dotenv()
     committee_on = os.environ.get("COMMITTEE_ENABLED", "1") == "1"
     return Config(
         rpc_http=_req("SOLANA_RPC_HTTP"),

@@ -40,26 +40,27 @@ class Telegram:
         return int(r.json()["result"]["message_id"])
 
     @staticmethod
-    def _extra(reply_to: int | None, buttons: dict | None) -> dict:
-        d: dict = {}
+    def _extra(reply_to: int | None, buttons: dict | None, silent: bool = False) -> dict:
+        d: dict = {"disable_notification": True} if silent else {}
         if reply_to:
             d["reply_parameters"] = {"message_id": reply_to}
         if buttons:
             d["reply_markup"] = buttons
         return d
 
-    async def send(self, text: str, reply_to: int | None = None, buttons: dict | None = None) -> int:
+    async def send(self, text: str, reply_to: int | None = None, buttons: dict | None = None,
+                   silent: bool = False) -> int:
         return await self._call("sendMessage", {"text": text, "parse_mode": "HTML",
-                                                "disable_web_page_preview": True, **self._extra(reply_to, buttons)})
+                                                "disable_web_page_preview": True, **self._extra(reply_to, buttons, silent)})
 
     async def send_photo(self, png: bytes, caption: str, reply_to: int | None = None,
-                         buttons: dict | None = None) -> int:
+                         buttons: dict | None = None, silent: bool = False) -> int:
         return await self._call("sendPhoto", {"caption": caption, "parse_mode": "HTML",
-                                              **self._extra(reply_to, buttons)},
+                                              **self._extra(reply_to, buttons, silent)},
                                 files={"photo": ("chart.png", png, "image/png")})
 
-    async def send_animation(self, gif: bytes, reply_to: int | None = None) -> int:
-        return await self._call("sendAnimation", self._extra(reply_to, None),
+    async def send_animation(self, gif: bytes, reply_to: int | None = None, silent: bool = False) -> int:
+        return await self._call("sendAnimation", self._extra(reply_to, None, silent),
                                 files={"animation": ("milestone.gif", gif, "image/gif")})
 
 
