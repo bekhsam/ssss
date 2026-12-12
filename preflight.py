@@ -98,6 +98,9 @@ def configuration_checks(settings, telegram):
     if "SETTLEMENT_COMMITMENT" in settings:
         checks.append(Check("SETTLEMENT_COMMITMENT", settings["SETTLEMENT_COMMITMENT"] in {"confirmed", "finalized"},
                             "confirmed ou finalized"))
+    if "SIGNAL_FEED" in settings:
+        checks.append(Check("SIGNAL_FEED", settings["SIGNAL_FEED"] in {"auto", "enhanced", "standard"},
+                            "auto, enhanced ou standard"))
     for name in ("NATIVE_PAPER_QUOTES", "NATIVE_LIVE", "PREBUY_RESALE_CHECK", "PAPER_NETWORK_COSTS"):
         if name in settings:
             checks.append(Check(name, settings[name] in {"YES", "NO"}, "YES ou NO"))
@@ -198,6 +201,13 @@ async def probe_network(settings, telegram, wallets):
                 reply = await websocket.receive_json()
                 return reply.get("id") == 1 and type(reply.get("result")) is int
 
+        async def logs_subscription():
+            async with session.ws_connect("wss://mainnet.helius-rpc.com/", params=helius) as websocket:
+                await websocket.send_json({"jsonrpc": "2.0", "id": 1, "method": "logsSubscribe",
+                                           "params": [{"mentions": [wallets[0]]}, {"commitment": "processed"}]})
+                reply = await websocket.receive_json()
+                return reply.get("id") == 1 and type(reply.get("result")) is int
+
         async def jupiter():
             payload = await json_request(
                 session, "GET", "https://api.jup.ag/swap/v1/quote",
@@ -232,14 +242,21 @@ async def probe_network(settings, telegram, wallets):
                 return True
             return False
 
-        async def run(name, check, timeout=10):
+        async def run(name, check, timeout=10, required=True, detail=""):
             try:
-                return Check(name, await asyncio.wait_for(check(), timeout=timeout))
+                ok = await asyncio.wait_for(check(), timeout=timeout)
+                return Check(name, ok, "" if ok else detail, required)
             except (aiohttp.ClientError, grpc.RpcError, TimeoutError, ValueError, KeyError, TypeError, RuntimeError, ConnectionError) as error:
                 # Exception messages from HTTP clients can include API credentials.
-                return Check(name, False, type(error).__name__)
+                return Check(name, False, f"{type(error).__name__} {detail}".strip(), required)
 
-        checks = [run("Helius RPC getVersion", rpc), run("Helius transactionSubscribe", subscription)]
+        feed = settings.get("SIGNAL_FEED", "auto")
+        checks = [run("Helius RPC getVersion", rpc)]
+        if feed != "standard":
+            checks.append(run("Helius transactionSubscribe", subscription, required=feed == "enhanced",
+                              detail="forfait Business requis ; le flux standard sera utilisé"))
+        if feed != "enhanced":
+            checks.append(run("Helius logsSubscribe (flux standard)", logs_subscription))
         if settings.get("LASERSTREAM_ENDPOINT"):
             checks.append(run("Helius LaserStream Subscribe", laserstream, timeout=25))
         if settings.get("JUP_API_KEY"):

@@ -32,6 +32,14 @@ Après correction : **8/8 simulations Mainnet acceptées** par la vérification 
 | Rattrapage | Sans position ouverte, parcours de tout l'historique du wallet jusqu'au curseur. | Le curseur avance directement. Une position ouverte garde le contrôle strict d'écart d'historique. |
 | Mode paper | Aucun frais réseau : résultats simulés surévalués. | Chaque transaction simulée paie frais de base, priorité et tip comme en live (`PAPER_NETWORK_COSTS=YES`). |
 
+## Flux standard pour le forfait Helius Developer
+
+Le flux d'origine, `transactionSubscribe` (Enhanced WebSockets), exige le forfait Helius **Business** selon le SDK officiel. Avec le forfait Developer, l'abonnement est refusé et la V8.0 ne recevait aucun signal.
+
+`SIGNAL_FEED=auto`, la valeur par défaut, tente d'abord `transactionSubscribe`. En cas de refus, le bot bascule définitivement sur le flux standard et le journalise. Le flux standard, disponible sur tous les forfaits, ouvre un `logsSubscribe` par wallet au niveau `processed`. Il écarte les transactions échouées ou sans programme de swap, lit la transaction confirmée avec `getTransaction`, puis la passe au même décodeur. Le délai de fraîcheur des achats reste compté depuis la première notification.
+
+Preuve : 150 s de flux Mainnet réel sur trois wallets actifs. Le bot a basculé seul sur le flux standard, puis a reçu 541 transactions, dont 382 trades reconnus et journalisés. Coût : une lecture RPC par transaction détectée. Avec des wallets très actifs (≈ 3,6 par seconde dans ce test), le quota du forfait Developer peut s'épuiser dans le mois. Le flux standard ajoute aussi l'attente de la confirmation : l'objectif de 200 ms n'est pas atteignable avec ce forfait.
+
 ## Limites restantes, à connaître
 
 - **Jupiter** n'a pas pu être testé ici, faute de clé API. La route Jupiter reste nécessaire pour les jetons hors Pump.fun et PumpSwap et pour les cas non pris en charge nativement, comme les jetons « cashback ». Lancer `preflight.py --network` avec la clé sur le VPS.

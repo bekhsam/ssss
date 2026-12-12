@@ -146,8 +146,52 @@ class PreflightNetworkTests(unittest.IsolatedAsyncioTestCase):
                 [str(Keypair().pubkey())],
             )
         self.assertTrue(all(result.ok for result in results))
-        self.assertEqual(subscription, ["transactionSubscribe"])
+        self.assertCountEqual(subscription, ["transactionSubscribe", "logsSubscribe"])
         self.assertCountEqual(requests, [("POST", ""), ("GET", "quote"), ("GET", "getMe"), ("GET", "getChat")])
+
+    async def test_developer_plan_refusing_enhanced_websocket_still_passes(self):
+        class FakeSocket:
+            def __init__(self):
+                self.method = None
+
+            async def send_json(self, payload):
+                self.method = payload["method"]
+
+            async def receive_json(self):
+                if self.method == "transactionSubscribe":
+                    return {"id": 1, "error": {"code": -32601, "message": "plan"}}
+                return {"id": 1, "result": 9}
+
+        class FakeSession:
+            def __init__(self, *, timeout):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            @asynccontextmanager
+            async def ws_connect(self, *_args, **_kwargs):
+                yield FakeSocket()
+
+        async def fake_json_request(_session, method, url, **kwargs):
+            return {"result": {"solana-core": "fake"}}
+
+        wallets = [str(Keypair().pubkey())]
+        with (
+            patch("preflight.aiohttp.ClientSession", FakeSession),
+            patch("preflight.json_request", side_effect=fake_json_request),
+        ):
+            auto = await probe_network({"HELIUS_API_KEY": "fake"}, {}, wallets)
+            enhanced = await probe_network({"HELIUS_API_KEY": "fake", "SIGNAL_FEED": "enhanced"}, {}, wallets)
+        by_name = {check.name: check for check in auto}
+        self.assertFalse(by_name["Helius transactionSubscribe"].ok)
+        self.assertFalse(by_name["Helius transactionSubscribe"].required)
+        self.assertTrue(by_name["Helius logsSubscribe (flux standard)"].ok)
+        self.assertTrue(all(check.ok or not check.required for check in auto))
+        self.assertFalse(all(check.ok or not check.required for check in enhanced))
 
 
 if __name__ == "__main__":

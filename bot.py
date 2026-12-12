@@ -93,6 +93,25 @@ def decision(p, price, now, max_hold):
     return 0,stage
 
 
+class SubscriptionRejected(RuntimeError):
+    """The provider refused the subscription, e.g. a plan without Enhanced WebSockets."""
+
+
+def candidate_logs(logs):
+    """Cheap pre-filter for logsSubscribe notifications before fetching a transaction.
+
+    A truncated log can hide the swap program, so it is still fetched.
+    """
+    if not isinstance(logs, list):
+        return False
+    for line in logs:
+        if not isinstance(line, str):
+            continue
+        if line.startswith('Log truncated') or any(f'Program {program} invoke' in line for program in SWAP_PROGRAMS):
+            return True
+    return False
+
+
 class MintLocks(WeakValueDictionary):
     def __getitem__(self, mint):
         lock = self.get(mint)
@@ -127,6 +146,13 @@ class Bot:
         self.min_resale_value = int(os.getenv('MIN_RESALE_VALUE_BPS','5000'))
         self.overhead = int(os.getenv('MAX_SWAP_OVERHEAD_LAMPORTS','3000000'))
         self.laser_endpoint = os.getenv('LASERSTREAM_ENDPOINT', '')
+        # enhanced: Helius transactionSubscribe (Business plan and above).
+        # standard: one logsSubscribe per wallet, then getTransaction (all plans).
+        # auto: enhanced, switching to standard when the provider refuses it.
+        self.feed = os.getenv('SIGNAL_FEED', 'auto')
+        if self.feed not in ('auto', 'enhanced', 'standard'):
+            raise ValueError('SIGNAL_FEED must be auto, enhanced or standard')
+        self.fetches = set()
         self.slippage = int(os.getenv('SLIPPAGE_BPS','300'))
         self.fee = int(os.getenv('PRIORITY_LAMPORTS','100000'))
         self.maxpos = int(os.getenv('MAX_POSITIONS','2'))
@@ -630,7 +656,7 @@ class Bot:
                     {'commitment':'processed','encoding':'jsonParsed','transactionDetails':'full','maxSupportedTransactionVersion':MAX_TRANSACTION_VERSION}]})
                 ack=await asyncio.wait_for(ws.receive_json(),15)
                 if 'result' not in ack:
-                    raise RuntimeError('Subscription rejected')
+                    raise SubscriptionRejected('Subscription rejected')
                 watermark = await self.establish_stream()
                 async for msg in ws:
                     if msg.type != aiohttp.WSMsgType.TEXT:
@@ -642,6 +668,81 @@ class Bot:
                             self.ingest(result,watermark,observed,wall)
                     except (ValueError,TypeError,AttributeError):
                         log.warning('Malformed WebSocket signal')
+
+    async def listen_standard(self, duration=None):
+        """Standard Solana WebSocket feed available on every Helius plan.
+
+        logsSubscribe accepts one address per subscription. Each notification at
+        processed commitment carries the signature; the transaction is then read at
+        confirmed commitment and goes through the same decoder as other feeds. The
+        buy freshness limit still counts from the first notification.
+        """
+        async with asyncio.timeout(duration):
+            async with self.http.ws_connect(self.wsurl,heartbeat=30,max_msg_size=16*1024*1024) as ws:
+                wallets = sorted(self.wallets)
+                for index, wallet in enumerate(wallets, 1):
+                    await ws.send_json({'jsonrpc':'2.0','id':index,'method':'logsSubscribe',
+                                        'params':[{'mentions':[wallet]},{'commitment':'processed'}]})
+                subscriptions = {}
+                while len(subscriptions) < len(wallets):
+                    ack = await asyncio.wait_for(ws.receive_json(),15)
+                    if type(ack.get('id')) is not int or not 1 <= ack['id'] <= len(wallets):
+                        continue
+                    if type(ack.get('result')) is not int:
+                        raise SubscriptionRejected('logsSubscribe rejected')
+                    subscriptions[ack['result']] = wallets[ack['id']-1]
+                watermark = await self.establish_stream()
+                async for msg in ws:
+                    if msg.type != aiohttp.WSMsgType.TEXT:
+                        continue
+                    observed, wall = time.perf_counter(), time.time()
+                    try:
+                        params = orjson.loads(msg.data).get('params',{})
+                        if params.get('subscription') not in subscriptions:
+                            continue
+                        result = params.get('result',{})
+                        value = result.get('value',{})
+                        signature = value.get('signature')
+                        if (value.get('err') is not None or not isinstance(signature,str)
+                                or not candidate_logs(value.get('logs'))):
+                            continue
+                    except (ValueError,TypeError,AttributeError):
+                        log.warning('Malformed WebSocket signal')
+                        continue
+                    if len(self.fetches) >= 200:
+                        continue
+                    task = asyncio.create_task(self.fetch_signal(signature, watermark, observed, wall))
+                    self.fetches.add(task)
+                    task.add_done_callback(self.fetches.discard)
+
+    async def fetch_signal(self, signature, watermark, observed, wall, attempts=40, interval=.25):
+        """Read a notified transaction once it is confirmed, then decode it."""
+        try:
+            for _ in range(attempts):
+                transaction = await self.rpc('getTransaction',transaction_params(signature,'confirmed'))
+                if transaction:
+                    self.ingest({'signature':signature,'slot':transaction.get('slot'),'transaction':transaction},
+                                watermark,observed,wall)
+                    return
+                await asyncio.sleep(interval)
+            log.warning('Notified transaction not confirmed signature=%s', signature)
+        except Exception as error:
+            log.warning('Signal fetch failed signature=%s error=%s', signature, type(error).__name__)
+
+    async def listen_feed(self, duration=None):
+        if self.feed == 'standard':
+            return await self.listen_standard(duration=duration)
+        try:
+            return await self.listen_websocket(duration=duration)
+        except SubscriptionRejected:
+            if self.feed != 'auto':
+                raise
+            # Plans below Business refuse transactionSubscribe. Switch for good.
+            self.feed = 'standard'
+            self.event(kind='status', status='standard_feed',
+                       detail='transactionSubscribe refused; using logsSubscribe and getTransaction')
+            log.warning('Enhanced WebSocket refused; switching to the standard feed')
+            return await self.listen_standard(duration=duration)
 
     async def listen_laser(self):
         from laserstream import stream_transactions
@@ -673,7 +774,7 @@ class Bot:
                     finally:
                         self.connected=False
                 try:
-                    await self.listen_websocket(duration=90 if self.laser_endpoint else None)
+                    await self.listen_feed(duration=90 if self.laser_endpoint else None)
                 except Exception as error:
                     log.warning('WebSocket interrupted: %s',type(error).__name__)
                 finally:
@@ -685,7 +786,7 @@ class Bot:
                 await asyncio.sleep(delay)
                 delay=min(30,delay*2)
         finally:
-            tasks = tuple(self.tasks)
+            tasks = tuple(self.tasks) + tuple(self.fetches)
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks,return_exceptions=True)

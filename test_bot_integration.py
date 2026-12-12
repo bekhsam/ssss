@@ -7,7 +7,9 @@ import os
 import tempfile
 import time
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
+
+import aiohttp
 
 from solders.hash import Hash
 from solders.keypair import Keypair
@@ -15,7 +17,7 @@ from solders.message import Message
 from solders.signature import Signature
 from solders.transaction import VersionedTransaction
 
-from bot import Bot, SOL, decision, signals
+from bot import Bot, SOL, SubscriptionRejected, candidate_logs, decision, signals
 
 SOURCE = "cqakon1K22iRvSAnzyNGE44KRk52p7ucRoJtvR6UFem"
 MINT = "6YCQcp4SfJbwkz8rrENYy26FAtCR2jqkTxZKTymeC7tC"
@@ -710,11 +712,125 @@ class BotIntegration(unittest.IsolatedAsyncioTestCase):
             if len(delays) == 4:
                 raise asyncio.CancelledError
 
-        self.bot.listen_websocket = websocket
+        self.bot.listen_feed = websocket
         with patch("bot.time", SimpleNamespace(monotonic=lambda: next(clock))), patch("bot.asyncio.sleep", sleep):
             with self.assertRaises(asyncio.CancelledError):
                 await self.bot.listen()
         self.assertEqual(delays, [1, 2, 1, 2])
+
+
+class FakeSocket:
+    def __init__(self, replies, notifications):
+        self.sent, self.replies, self.notifications = [], list(replies), list(notifications)
+
+    async def send_json(self, payload):
+        self.sent.append(payload)
+
+    async def receive_json(self):
+        return self.replies.pop(0)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self.notifications:
+            raise StopAsyncIteration
+        return SimpleNamespace(type=aiohttp.WSMsgType.TEXT, data=json.dumps(self.notifications.pop(0)))
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class StandardFeedTests(unittest.IsolatedAsyncioTestCase):
+    setUp = BotIntegration.setUp
+    open_bot = BotIntegration.open_bot
+    def socket_http(self, *sockets):
+        queue = list(sockets)
+        return SimpleNamespace(ws_connect=lambda *args, **kwargs: queue.pop(0))
+
+    @staticmethod
+    def notification(subscription, signature, logs, err=None):
+        return {"method": "logsNotification", "params": {"subscription": subscription, "result": {
+            "context": {"slot": 200}, "value": {"signature": signature, "err": err, "logs": logs}}}}
+
+    async def test_logs_feed_fetches_swaps_only_and_decodes_them(self):
+        swap_log = ["Program 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P invoke [2]"]
+        socket = FakeSocket([{"id": 1, "result": 77}], [
+            self.notification(77, "swap-sig", swap_log),
+            self.notification(77, "transfer-sig", ["Program 11111111111111111111111111111111 invoke [1]"]),
+            self.notification(77, "failed-sig", swap_log, err={"InstructionError": [0, "x"]}),
+            self.notification(99, "other-sub", swap_log),
+        ])
+        self.bot.http = self.socket_http(socket)
+        trade = receipt("swap-sig", before_tokens=0, after_tokens=1000,
+                        before_cash=100_000_000, after_cash=50_000_000, wallet=SOURCE)
+        trade["transaction"]["message"]["instructions"] = [{"programId": "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"}]
+        trade["slot"] = 200
+        fetched = []
+
+        async def rpc(method, params):
+            if method == "getTransaction":
+                fetched.append(params[0])
+                self.assertEqual(params[1]["commitment"], "confirmed")
+                return trade
+            if method == "getSignaturesForAddress":
+                return []
+            if method == "getSlot":
+                return 100
+            raise AssertionError(method)
+
+        self.bot.rpc = rpc
+        self.bot.ingest = Mock(return_value=1)
+        await self.bot.listen_standard()
+        await asyncio.gather(*self.bot.fetches)
+        self.assertEqual(socket.sent[0]["method"], "logsSubscribe")
+        self.assertEqual(socket.sent[0]["params"][0], {"mentions": [SOURCE]})
+        self.assertEqual(fetched, ["swap-sig"])
+        result, watermark = self.bot.ingest.call_args.args[:2]
+        self.assertEqual((result["signature"], result["slot"], watermark), ("swap-sig", 200, 100))
+        self.assertEqual(signals(result, {SOURCE}), [(SOURCE, MINT, "buy")])
+
+    async def test_auto_feed_switches_to_standard_when_enhanced_is_refused(self):
+        enhanced = FakeSocket([{"jsonrpc": "2.0", "error": {"code": -32601, "message": "plan"}, "id": 1}], [])
+        standard = FakeSocket([{"id": 1, "result": 5}], [])
+        self.bot.http = self.socket_http(enhanced, standard)
+        self.bot.rpc = AsyncMock(side_effect=lambda method, params: [] if method == "getSignaturesForAddress" else 100)
+        self.assertEqual(self.bot.feed, "auto")
+        await self.bot.listen_feed()
+        self.assertEqual(self.bot.feed, "standard")
+        self.assertEqual(standard.sent[0]["method"], "logsSubscribe")
+        statuses = [json.loads(body).get("status") for body, in self.bot.db.execute("SELECT body FROM events")]
+        self.assertIn("standard_feed", statuses)
+
+    async def test_enhanced_only_feed_does_not_fall_back(self):
+        self.bot.feed = "enhanced"
+        self.bot.http = self.socket_http(FakeSocket([{"error": {"code": 1}, "id": 1}], []))
+        with self.assertRaises(SubscriptionRejected):
+            await self.bot.listen_feed()
+
+    async def test_unconfirmed_notification_gives_up_without_ingest(self):
+        self.bot.rpc = AsyncMock(return_value=None)
+        self.bot.ingest = Mock()
+        await self.bot.fetch_signal("never", 1, time.perf_counter(), time.time(), attempts=3, interval=0)
+        self.assertEqual(self.bot.rpc.await_count, 3)
+        self.bot.ingest.assert_not_called()
+
+    def test_invalid_feed_setting_is_rejected(self):
+        self.bot.close()
+        with patch.dict(os.environ, {"SIGNAL_FEED": "fast"}):
+            with self.assertRaises(ValueError):
+                Bot()
+        self.bot = Bot()
+        self.addCleanup(self.bot.close)
+
+    def test_log_prefilter(self):
+        self.assertTrue(candidate_logs(["Program JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 invoke [1]"]))
+        self.assertTrue(candidate_logs(["Log truncated"]))
+        self.assertFalse(candidate_logs(["Program 11111111111111111111111111111111 invoke [1]"]))
+        self.assertFalse(candidate_logs(None))
 
 
 class SwapSignalTests(unittest.TestCase):
