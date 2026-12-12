@@ -103,3 +103,29 @@ def final_caption(symbol: str, mint: str, best: float, last: float, hours: float
     e = html.escape
     return (f"🏁 <b>Final</b> — ${e(symbol)} after {hours:g}h\n"
             f"Best: {best:.2f}x | Last: {last:.2f}x\n<code>{e(mint)}</code>")
+
+
+def _short(a: str) -> str:
+    return f"{a[:4]}…{a[-4:]}"
+
+
+def wallet_alert_text(tier: str, t, address: str, stats: dict, balance_sol: float | None, snap: dict | None) -> str:
+    e = html.escape
+    icon = "🐋 Whale" if tier == "whale" else "🧠 Smart wallet"
+    verb = "BOUGHT 🟢" if t.side == "buy" else "SOLD 🔴"
+    sym = (snap or {}).get("symbol") or "?"
+    lines = [f"{icon} {verb}",
+             f"<b>{t.sol:.2f} SOL</b> of ${e(str(sym))}",
+             f"Token: <code>{e(t.mint)}</code>"]
+    if snap:
+        mc, liq = snap.get("market_cap"), snap.get("liquidity_usd")
+        lines.append(f"MC: {('$%.0f' % mc) if mc else 'n/a'} | Liq: {('$%.0f' % liq) if liq else 'n/a'}")
+    lines.append(f"Wallet: <a href=\"https://solscan.io/account/{e(address)}\">{e(_short(address))}</a>"
+                 + (f" | balance {balance_sol:,.0f} SOL" if balance_sol is not None else ""))
+    if stats:
+        lines.append(f"Track record (realized, SOL): {stats.get('realized_sol', 0):+.1f} | "
+                     f"win {stats.get('win_rate', 0):.0%} | {stats.get('closed_tokens', 0)} tokens | "
+                     f"{stats.get('span_days', 0):.0f}d")
+    lines.append("\nA wallet's move is information, not a recommendation: you enter after it, it may be exiting, "
+                 "and past results do not repeat. " + DISCLAIMER)
+    return "\n".join(lines)

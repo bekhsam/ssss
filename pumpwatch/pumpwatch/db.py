@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+import json
 from dataclasses import dataclass
 
 SCHEMA = """
@@ -17,6 +18,12 @@ CREATE TABLE IF NOT EXISTS decisions(
   id INTEGER PRIMARY KEY, mint TEXT NOT NULL, ts REAL NOT NULL, attempt INTEGER NOT NULL,
   decision TEXT NOT NULL, confidence INTEGER, tokens_in INTEGER NOT NULL, tokens_out INTEGER NOT NULL,
   transcript TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wallets(
+  address TEXT PRIMARY KEY, status TEXT NOT NULL, tier TEXT, source TEXT, stats TEXT, balance_sol REAL,
+  vetted_at REAL, last_sig TEXT, fail_reasons TEXT);
+CREATE TABLE IF NOT EXISTS wallet_alerts(
+  id INTEGER PRIMARY KEY, wallet TEXT NOT NULL, mint TEXT NOT NULL, side TEXT NOT NULL, ts REAL NOT NULL,
+  sol REAL NOT NULL, price_usd REAL, msg_id INTEGER);
 CREATE INDEX IF NOT EXISTS samples_call ON samples(call_id, ts);
 """
 
@@ -38,6 +45,25 @@ class Call:
     shadow: bool = False   # True = rejected token tracked silently, never posted (msg_id is 0)
     source: str = "posted"  # posted | committee | committee_error | budget_skip | filters
     reason: str | None = None
+
+
+@dataclass
+class Wallet:
+    address: str
+    status: str            # active | rejected | dropped
+    tier: str | None       # smart | whale
+    source: str | None
+    stats: dict
+    balance_sol: float | None
+    vetted_at: float | None
+    last_sig: str | None
+
+
+_WCOLS = "address,status,tier,source,stats,balance_sol,vetted_at,last_sig"
+
+
+def _wrow(r) -> Wallet:
+    return Wallet(r[0], r[1], r[2], r[3], json.loads(r[4] or "{}"), r[5], r[6], r[7])
 
 
 _COLS = "id,mint,creator,posted_at,msg_id,symbol,entry_price,entry_at,status,hit,best_mult,last_mult,shadow,source,reason"
@@ -114,3 +140,40 @@ class Db:
         """Our own past calls (posted or shadow) by this creator: (mint, status, last_mult)."""
         return list(self._c.execute(
             "SELECT mint, status, last_mult FROM calls WHERE creator=? AND mint<>?", (creator, exclude_mint)))
+
+    # ---- wallets ----
+    def upsert_wallet(self, address: str, status: str, tier: str | None, source: str, stats: dict,
+                      balance_sol: float | None, reasons: list[str]) -> None:
+        self._c.execute(
+            "INSERT INTO wallets(address,status,tier,source,stats,balance_sol,vetted_at,fail_reasons)"
+            " VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET status=excluded.status,"
+            " tier=excluded.tier, stats=excluded.stats, balance_sol=excluded.balance_sol,"
+            " vetted_at=excluded.vetted_at, fail_reasons=excluded.fail_reasons",
+            (address, status, tier, source, json.dumps(stats), balance_sol, time.time(), "; ".join(reasons)))
+        self._c.commit()
+
+    def get_wallet(self, address: str) -> Wallet | None:
+        r = self._c.execute(f"SELECT {_WCOLS} FROM wallets WHERE address=?", (address,)).fetchone()
+        return _wrow(r) if r else None
+
+    def wallets(self, status: str | None = None) -> list[Wallet]:
+        q = f"SELECT {_WCOLS} FROM wallets" + (" WHERE status=?" if status else "")
+        return [_wrow(r) for r in self._c.execute(q, (status,) if status else ())]
+
+    def wallets_due(self, vetted_before: float) -> list[Wallet]:
+        return [_wrow(r) for r in self._c.execute(
+            f"SELECT {_WCOLS} FROM wallets WHERE status='active' AND vetted_at<?", (vetted_before,))]
+
+    def set_last_sig(self, address: str, sig: str) -> None:
+        self._c.execute("UPDATE wallets SET last_sig=? WHERE address=?", (sig, address))
+        self._c.commit()
+
+    def add_wallet_alert(self, wallet: str, mint: str, side: str, sol: float, price: float | None,
+                         msg_id: int) -> None:
+        self._c.execute("INSERT INTO wallet_alerts(wallet,mint,side,ts,sol,price_usd,msg_id) VALUES(?,?,?,?,?,?,?)",
+                        (wallet, mint, side, time.time(), sol, price, msg_id))
+        self._c.commit()
+
+    def recent_alert(self, wallet: str, mint: str, side: str, since: float) -> bool:
+        return self._c.execute("SELECT 1 FROM wallet_alerts WHERE wallet=? AND mint=? AND side=? AND ts>=?",
+                               (wallet, mint, side, since)).fetchone() is not None

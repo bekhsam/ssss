@@ -41,6 +41,65 @@ def _num(name: str, default: str) -> float:
 
 
 @dataclass(frozen=True)
+class WalletCfg:
+    helius_key: str            # "" = wallet features unavailable
+    enabled: bool
+    chat_id: str
+    poll_s: float
+    watch_max: int
+    min_alert_sol: float
+    cooldown_s: float
+    whale_min_sol: float
+    min_tokens: int
+    min_days: float
+    min_win: float
+    min_pnl_sol: float
+    min_roi: float
+    max_best_share: float
+    min_hold_s: float
+    max_tpd: float
+    min_coverage: float
+    max_idle_days: float
+    history_pages: int
+    revet_h: float
+    discover_min_mult: float
+    discover_min_hits: int
+    discover_early_swaps: int
+    discover_max_sig_calls: int
+
+
+def helius_key(rpc_http: str) -> str:
+    """Explicit HELIUS_API_KEY, else the api-key query parameter of the RPC URL, else "" (unset)."""
+    from urllib.parse import parse_qs, urlparse
+    explicit = os.environ.get("HELIUS_API_KEY", "").strip()
+    if explicit:
+        return explicit
+    vals = parse_qs(urlparse(rpc_http).query).get("api-key")
+    return vals[0] if vals else ""
+
+
+def load_wallet_cfg(rpc_http: str, default_chat: str) -> WalletCfg:
+    n = _num
+    return WalletCfg(
+        helius_key=helius_key(rpc_http),
+        enabled=os.environ.get("WALLET_WATCH", "1") == "1",
+        chat_id=os.environ.get("WALLET_CHAT_ID", "").strip() or default_chat,
+        poll_s=n("WALLET_POLL_S", "20"), watch_max=int(n("WALLET_WATCH_MAX", "40")),
+        min_alert_sol=n("WALLET_MIN_ALERT_SOL", "5"), cooldown_s=n("WALLET_COOLDOWN_S", "600"),
+        whale_min_sol=n("WHALE_MIN_SOL", "1000"),
+        min_tokens=int(n("W_MIN_TOKENS", "20")), min_days=n("W_MIN_DAYS", "30"), min_win=n("W_MIN_WIN", "0.45"),
+        min_pnl_sol=n("W_MIN_PNL_SOL", "20"), min_roi=n("W_MIN_ROI", "0.15"),
+        max_best_share=n("W_MAX_BEST_SHARE", "0.5"), min_hold_s=n("W_MIN_HOLD_S", "120"),
+        max_tpd=n("W_MAX_TRADES_PER_DAY", "150"), min_coverage=n("W_MIN_COVERAGE", "0.6"),
+        max_idle_days=n("W_MAX_IDLE_DAYS", "7"), history_pages=int(n("W_HISTORY_PAGES", "10")),
+        revet_h=n("W_REVET_H", "72"),
+        discover_min_mult=n("DISCOVER_MIN_MULT", "5"), discover_min_hits=int(n("DISCOVER_MIN_HITS", "2")),
+        discover_early_swaps=int(n("DISCOVER_EARLY_SWAPS", "60")),
+        discover_max_sig_calls=int(n("DISCOVER_MAX_SIG_CALLS", "20")),
+    )
+
+
+@dataclass(frozen=True)
 class Config:
     rpc_http: str
     rpc_ws: str
@@ -70,6 +129,7 @@ class Config:
     committee_max_per_hour: int
     daily_token_budget: int
     watch_recheck_s: float
+    wallet: WalletCfg
     shadow_enabled: bool
     shadow_filter_sample: float
     shadow_max_open: int
@@ -117,6 +177,7 @@ def load() -> Config:
         committee_max_per_hour=int(_num("COMMITTEE_MAX_PER_HOUR", "30")),
         daily_token_budget=int(_num("DAILY_TOKEN_BUDGET", "3000000")),
         watch_recheck_s=_num("WATCH_RECHECK_S", "180"),
+        wallet=load_wallet_cfg(os.environ.get("SOLANA_RPC_HTTP", ""), os.environ.get("TELEGRAM_CHAT_ID", "")),
         shadow_enabled=os.environ.get("SHADOW_TRACK", "1") == "1",
         shadow_filter_sample=max(0.0, min(1.0, _num("SHADOW_FILTER_SAMPLE", "0.1"))),
         shadow_max_open=int(_num("SHADOW_MAX_OPEN", "100")),

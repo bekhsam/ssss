@@ -7,7 +7,8 @@ import json
 import random
 from dataclasses import asdict
 
-from . import checks, committee as cmt, config, devhistory, scanner, telegram, tracker
+from . import checks, committee as cmt, config, devhistory, scanner, telegram, tracker, walletwatch
+from .helius import Helius
 from .budget import Budget
 from .llm import Claude
 from .db import Db
@@ -120,6 +121,13 @@ async def run() -> None:
     tasks: set[asyncio.Task] = set()
     producer = asyncio.create_task(scanner.stream_creates(cfg, q))
     track = asyncio.create_task(tracker.run(cfg, db, prices, tg))
+    helius = wtg = wtask = None
+    if cfg.wallet.enabled and cfg.wallet.helius_key:
+        helius = Helius(cfg.wallet.helius_key)
+        wtg = tg if cfg.wallet.chat_id == cfg.chat_id else telegram.Telegram(cfg.bot_token, cfg.wallet.chat_id)
+        wtask = asyncio.create_task(walletwatch.run(cfg, db, rpc, helius, prices, wtg))
+    elif cfg.wallet.enabled:
+        log.warning("wallet alerts disabled: no Helius key found")
     try:
         while True:
             sig = await q.get()
@@ -129,11 +137,17 @@ async def run() -> None:
     finally:
         producer.cancel()
         track.cancel()
+        if wtask:
+            wtask.cancel()
         for t in tasks:
             t.cancel()
         await rpc.aclose()
         await tg.aclose()
         await prices.aclose()
+        if helius:
+            await helius.aclose()
+        if wtg is not None and wtg is not tg:
+            await wtg.aclose()
         if llm:
             await llm.aclose()
         db.close()
