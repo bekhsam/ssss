@@ -58,6 +58,15 @@ class Config:
     shadow_filter_sample: float
     shadow_max_open: int
     shadow_poll_s: float
+    dev_history_enabled: bool
+    dev_history_required: bool
+    dev_max_tx: int
+    dev_max_prior_mints: int
+    dev_dead_liq_usd: float
+    max_prior_launches: int
+    max_dead_ratio: float
+    min_dead_sample: int
+    min_wallet_age_h: float
 
 
 def load() -> Config:
@@ -95,4 +104,13 @@ def load() -> Config:
         shadow_filter_sample=max(0.0, min(1.0, _num("SHADOW_FILTER_SAMPLE", "0.1"))),
         shadow_max_open=int(_num("SHADOW_MAX_OPEN", "100")),
         shadow_poll_s=_num("SHADOW_POLL_S", "60"),
+        dev_history_enabled=os.environ.get("DEV_HISTORY_ENABLED", "1") == "1",
+        dev_history_required=os.environ.get("DEV_HISTORY_REQUIRED", "0") == "1",
+        dev_max_tx=int(_num("DEV_MAX_TX", "30")),
+        dev_max_prior_mints=int(_num("DEV_MAX_PRIOR_MINTS", "8")),
+        dev_dead_liq_usd=_num("DEV_DEAD_LIQ_USD", "2000"),
+        max_prior_launches=int(_num("MAX_PRIOR_LAUNCHES", "5")),
+        max_dead_ratio=_num("MAX_DEAD_RATIO", "0.8"),
+        min_dead_sample=int(_num("MIN_DEAD_SAMPLE", "3")),
+        min_wallet_age_h=_num("MIN_WALLET_AGE_H", "0"),
     )

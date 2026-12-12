@@ -13,7 +13,8 @@ class Metrics:
     top10_pct: float          # excludes the largest account (assumed bonding curve, heuristic)
     dev_pct: float
     same_slot_txs: int
-    dev_history: str = "unchecked (needs an indexer, not implemented)"
+    dev_history: str = "unchecked"
+    dev_detail: dict | None = None
 
 
 @dataclass

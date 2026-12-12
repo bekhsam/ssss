@@ -109,3 +109,8 @@ class Db:
     def decision_summary(self) -> list[tuple]:
         return list(self._c.execute(
             "SELECT decision, COUNT(*), SUM(tokens_in), SUM(tokens_out) FROM decisions GROUP BY decision"))
+
+    def creator_history(self, creator: str, exclude_mint: str) -> list[tuple[str, str, float | None]]:
+        """Our own past calls (posted or shadow) by this creator: (mint, status, last_mult)."""
+        return list(self._c.execute(
+            "SELECT mint, status, last_mult FROM calls WHERE creator=? AND mint<>?", (creator, exclude_mint)))

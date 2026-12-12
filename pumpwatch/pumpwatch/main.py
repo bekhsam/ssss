@@ -7,7 +7,7 @@ import json
 import random
 from dataclasses import asdict
 
-from . import checks, committee as cmt, config, scanner, telegram, tracker
+from . import checks, committee as cmt, config, devhistory, scanner, telegram, tracker
 from .budget import Budget
 from .llm import Claude
 from .db import Db
@@ -67,7 +67,20 @@ async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: s
         seen.add(launch.mint)
         await asyncio.sleep(cfg.initial_delay_s)
         m = await checks.gather(rpc, launch.mint, launch.creator, launch.slot, launch.signature)
+        extra: list[str] = []
+        if cfg.dev_history_enabled:
+            try:
+                dh = await devhistory.analyze(rpc, prices, db, cfg, launch.creator, launch.signature, launch.mint)
+                m.dev_history, m.dev_detail = dh.summary(), asdict(dh)
+                extra = devhistory.evaluate(dh, cfg)
+            except Exception as e:
+                log.warning("dev history failed for %s: %r", launch.mint, e)
+                m.dev_history = f"check failed ({type(e).__name__})"
+                if cfg.dev_history_required:
+                    extra = ["dev history check failed"]
         v = checks.evaluate(m, cfg)
+        v.reasons += extra
+        v.passed = not v.reasons
         if not v.passed:
             log.info("reject %s: %s", launch.mint, "; ".join(v.reasons))
             if random.random() < cfg.shadow_filter_sample:
