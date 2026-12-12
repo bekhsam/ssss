@@ -1,0 +1,17 @@
+# Copy to /etc/systemd/system/pumpwatch.service. Not tested on a real server.
+# Assumes: repo cloned to /opt/ssss, venv at /opt/ssss/pumpwatch/.venv, secrets in /opt/ssss/pumpwatch/.env (chmod 600).
+[Unit]
+Description=pumpwatch (pump.fun scanner + Telegram alerts)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pumpwatch
+WorkingDirectory=/opt/ssss/pumpwatch
+ExecStart=/opt/ssss/pumpwatch/.venv/bin/python -m pumpwatch.main
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
