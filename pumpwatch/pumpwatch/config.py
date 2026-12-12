@@ -40,6 +40,11 @@ class Config:
     require_mint_revoked: bool
     require_freeze_revoked: bool
     rpc_concurrency: int
+    channel_username: str
+    db_path: str
+    poll_s: float
+    track_hours: float
+    no_price_timeout_min: float
 
 
 def load() -> Config:
@@ -58,4 +63,9 @@ def load() -> Config:
         require_mint_revoked=os.environ.get("REQUIRE_MINT_AUTH_REVOKED", "1") == "1",
         require_freeze_revoked=os.environ.get("REQUIRE_FREEZE_AUTH_REVOKED", "1") == "1",
         rpc_concurrency=int(_num("RPC_CONCURRENCY", "4")),
+        channel_username=_req("TELEGRAM_CHANNEL_USERNAME").lstrip("@"),
+        db_path=os.environ.get("DB_PATH", "pumpwatch.db") or "pumpwatch.db",
+        poll_s=_num("POLL_S", "30"),
+        track_hours=_num("TRACK_HOURS", "24"),
+        no_price_timeout_min=_num("NO_PRICE_TIMEOUT_MIN", "15"),
     )

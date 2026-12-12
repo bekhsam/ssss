@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+
+from . import media, milestones, telegram
+from .config import Config
+from .db import Call, Db
+from .prices import Prices
+
+log = logging.getLogger("tracker")
+
+
+async def _step(cfg: Config, db: Db, prices: Prices, tg: telegram.Telegram, c: Call) -> None:
+    now = time.time()
+    q = await prices.quote(c.mint)
+    if q is None:
+        if c.entry_price is None and now - c.posted_at > cfg.no_price_timeout_min * 60:
+            db.close_call(c.id, "no_price")
+            log.info("closed %s: no price source listed it", c.mint)
+        return
+    if c.entry_price is None:
+        # Entry = first price we could see after posting. Later than the post, so the multiple is approximate.
+        db.set_entry(c.id, q.price_usd, q.symbol)
+        c.entry_price, c.entry_at, c.symbol = q.price_usd, now, q.symbol
+    db.add_sample(c.id, q.price_usd)
+
+    mult = milestones.multiple(c.entry_price, q.price_usd)
+    best = max(c.best_mult, mult)
+    events = milestones.new_events(c.entry_price, q.price_usd, c.hit)
+    hit = c.hit | set(events)
+    db.update_progress(c.id, hit, best, mult)
+
+    first = telegram.post_link(cfg.channel_username, c.msg_id)
+    buttons = telegram.keyboard([("↩ First announcement", first), ("📈 Live chart", telegram.dex_link(c.mint))])
+    symbol = c.symbol or q.symbol
+    age_min = (now - (c.entry_at or now)) / 60
+
+    if events:
+        label = events[-1]
+        samples = db.samples(c.id)
+        if milestones.is_up(label):
+            await tg.send_animation(media.make_milestone_gif(label, True), reply_to=c.msg_id)
+        if len(samples) >= 2:
+            png = media.make_chart_png(samples, c.entry_price, f"${symbol}", sorted(hit))
+            await tg.send_photo(png, telegram.milestone_caption(symbol, c.mint, label, mult, c.entry_price,
+                                                                q.price_usd, age_min), c.msg_id, buttons)
+        else:
+            await tg.send(telegram.milestone_caption(symbol, c.mint, label, mult, c.entry_price,
+                                                     q.price_usd, age_min), c.msg_id, buttons)
+        if label == "-90%":
+            db.close_call(c.id, "rugged_or_dead")
+            return
+
+    if now - c.posted_at >= cfg.track_hours * 3600:
+        await tg.send(telegram.final_caption(symbol, c.mint, best, mult, cfg.track_hours), c.msg_id, buttons)
+        db.close_call(c.id, "closed")
+
+
+async def run(cfg: Config, db: Db, prices: Prices, tg: telegram.Telegram) -> None:
+    while True:
+        for c in db.open_calls():
+            try:
+                await _step(cfg, db, prices, tg, c)
+            except Exception:
+                log.exception("tracker step failed for %s", c.mint)
+        await asyncio.sleep(cfg.poll_s)

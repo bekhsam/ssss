@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import sqlite3
+import time
+from dataclasses import dataclass
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS calls(
+  id INTEGER PRIMARY KEY, mint TEXT UNIQUE NOT NULL, creator TEXT NOT NULL,
+  posted_at REAL NOT NULL, msg_id INTEGER NOT NULL, symbol TEXT,
+  entry_price REAL, entry_at REAL,
+  status TEXT NOT NULL DEFAULT 'open', hit TEXT NOT NULL DEFAULT '',
+  best_mult REAL NOT NULL DEFAULT 0, last_mult REAL, closed_at REAL);
+CREATE TABLE IF NOT EXISTS samples(call_id INTEGER NOT NULL, ts REAL NOT NULL, price REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS samples_call ON samples(call_id, ts);
+"""
+
+
+@dataclass
+class Call:
+    id: int
+    mint: str
+    creator: str
+    posted_at: float
+    msg_id: int
+    symbol: str | None
+    entry_price: float | None
+    entry_at: float | None
+    status: str
+    hit: set[str]
+    best_mult: float
+    last_mult: float | None
+
+
+_COLS = "id,mint,creator,posted_at,msg_id,symbol,entry_price,entry_at,status,hit,best_mult,last_mult"
+
+
+def _row(r) -> Call:
+    return Call(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8],
+                set(filter(None, r[9].split(","))), r[10], r[11])
+
+
+class Db:
+    def __init__(self, path: str) -> None:
+        self._c = sqlite3.connect(path)
+        self._c.executescript(SCHEMA)
+
+    def close(self) -> None:
+        self._c.close()
+
+    def add_call(self, mint: str, creator: str, msg_id: int) -> None:
+        self._c.execute("INSERT OR IGNORE INTO calls(mint,creator,posted_at,msg_id) VALUES(?,?,?,?)",
+                        (mint, creator, time.time(), msg_id))
+        self._c.commit()
+
+    def open_calls(self) -> list[Call]:
+        cur = self._c.execute(f"SELECT {_COLS} FROM calls WHERE status='open'")
+        return [_row(r) for r in cur.fetchall()]
+
+    def all_calls(self) -> list[Call]:
+        return [_row(r) for r in self._c.execute(f"SELECT {_COLS} FROM calls").fetchall()]
+
+    def set_entry(self, call_id: int, price: float, symbol: str) -> None:
+        self._c.execute("UPDATE calls SET entry_price=?, entry_at=?, symbol=? WHERE id=?",
+                        (price, time.time(), symbol, call_id))
+        self._c.commit()
+
+    def add_sample(self, call_id: int, price: float) -> None:
+        self._c.execute("INSERT INTO samples VALUES(?,?,?)", (call_id, time.time(), price))
+        self._c.commit()
+
+    def samples(self, call_id: int) -> list[tuple[float, float]]:
+        return list(self._c.execute("SELECT ts,price FROM samples WHERE call_id=? ORDER BY ts", (call_id,)))
+
+    def update_progress(self, call_id: int, hit: set[str], best: float, last: float) -> None:
+        self._c.execute("UPDATE calls SET hit=?, best_mult=?, last_mult=? WHERE id=?",
+                        (",".join(sorted(hit)), best, last, call_id))
+        self._c.commit()
+
+    def close_call(self, call_id: int, status: str) -> None:
+        self._c.execute("UPDATE calls SET status=?, closed_at=? WHERE id=?", (status, time.time(), call_id))
+        self._c.commit()
