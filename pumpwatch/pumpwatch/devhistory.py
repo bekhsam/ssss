@@ -32,9 +32,9 @@ class DevHistory:
     def summary(self) -> str:
         age = "?" if self.oldest_seen_age_h is None else f"{self.oldest_seen_age_h:.0f}h"
         plus = "+" if self.truncated else ""
-        return (f"{self.prior_launches} prior launches in last {self.scanned_txs} txs, "
-                f"{self.dead_or_unlisted}/{self.sampled_mints} dead or unlisted | "
-                f"our history: {self.own_bad}/{self.own_prior} bad | wallet seen {age}{plus}")
+        return (f"{self.prior_launches} lancements précédents sur {self.scanned_txs} transactions, "
+                f"{self.dead_or_unlisted}/{self.sampled_mints} morts ou non listés | "
+                f"nos suivis : {self.own_bad}/{self.own_prior} mauvais | portefeuille vu depuis {age}{plus}")
 
 
 def parse_prior_launch(tx: Any, program_id: str, creator: str) -> tuple[bool, str | None]:

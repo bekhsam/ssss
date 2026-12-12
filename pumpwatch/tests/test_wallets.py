@@ -155,7 +155,7 @@ def test_watch_baseline_alert_cooldown_and_min_size():
     assert tg.sent == []                     # n2 is below min alert size
     helius.parsed.append(swap_tx("buy", sol=9.0, mint="MINT", sig="n3", ts=7))
     run(FakeRpc([{"signature": "n3", "err": None}]))
-    assert len(tg.sent) == 1 and "BOUGHT" in tg.sent[0] and "9.00 SOL" in tg.sent[0]
+    assert len(tg.sent) == 1 and "ACHAT" in tg.sent[0] and "9,00 SOL" in tg.sent[0]
     helius.parsed.append(swap_tx("buy", sol=9.0, mint="MINT", sig="n4", ts=8))
     run(FakeRpc([{"signature": "n4", "err": None}]))
     assert len(tg.sent) == 1                 # cooldown: same wallet, token and side

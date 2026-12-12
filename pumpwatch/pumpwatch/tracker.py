@@ -41,7 +41,7 @@ async def _step(cfg: Config, db: Db, prices: Prices, tg: telegram.Telegram, c: C
         return
 
     first = telegram.post_link(cfg.channel_username, c.msg_id)
-    buttons = telegram.keyboard([("↩ First announcement", first), ("📈 Live chart", telegram.dex_link(c.mint))])
+    buttons = telegram.keyboard([("↩ Première annonce", first), ("📈 Graphique en direct", telegram.dex_link(c.mint))])
     symbol = c.symbol or q.symbol
     age_min = (now - (c.entry_at or now)) / 60
 
@@ -54,10 +54,10 @@ async def _step(cfg: Config, db: Db, prices: Prices, tg: telegram.Telegram, c: C
         if len(samples) >= 2:
             png = media.make_chart_png(samples, c.entry_price, f"${symbol}", sorted(hit))
             await tg.send_photo(png, telegram.milestone_caption(symbol, c.mint, label, mult, c.entry_price,
-                                                                q.price_usd, age_min), c.msg_id, buttons, silent)
+                                                                q.price_usd, age_min, best), c.msg_id, buttons, silent)
         else:
             await tg.send(telegram.milestone_caption(symbol, c.mint, label, mult, c.entry_price,
-                                                     q.price_usd, age_min), c.msg_id, buttons, silent)
+                                                     q.price_usd, age_min, best), c.msg_id, buttons, silent)
         if label == "-90%":
             db.close_call(c.id, "rugged_or_dead")
             return

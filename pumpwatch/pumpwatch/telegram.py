@@ -2,10 +2,15 @@ from __future__ import annotations
 
 import html
 import json
+import time
 
 import httpx
 
-DISCLAIMER = "⚠️ Not financial advice. Filters reduce known risks, they do not remove them. Most new tokens go to zero."
+from .fmt import duration, n, pct, price, usd
+
+DISCLAIMER = ("⚠️ Pas un conseil financier. Les filtres réduisent des risques connus, ils ne les suppriment pas. "
+              "La plupart des nouveaux tokens tombent à zéro.")
+E = html.escape
 
 
 def post_link(username: str, msg_id: int) -> str:
@@ -51,7 +56,8 @@ class Telegram:
     async def send(self, text: str, reply_to: int | None = None, buttons: dict | None = None,
                    silent: bool = False) -> int:
         return await self._call("sendMessage", {"text": text, "parse_mode": "HTML",
-                                                "disable_web_page_preview": True, **self._extra(reply_to, buttons, silent)})
+                                                "disable_web_page_preview": True,
+                                                **self._extra(reply_to, buttons, silent)})
 
     async def send_photo(self, png: bytes, caption: str, reply_to: int | None = None,
                          buttons: dict | None = None, silent: bool = False) -> int:
@@ -64,68 +70,132 @@ class Telegram:
                                 files={"animation": ("milestone.gif", gif, "image/gif")})
 
 
-def alert_text(mint: str, creator: str, m, committee=None) -> str:
-    e = html.escape
-    cm = ""
-    if committee is not None:
-        cm = (f"\n🧠 Committee: <b>{e(committee.decision)}</b> ({committee.confidence}/100)\n"
-              f"{e(committee.summary)}\n"
-              + "".join(f"+ {e(x)}\n" for x in committee.reasons[:2])
-              + "".join(f"! {e(x)}\n" for x in committee.risks[:2]))
-    return (
-        "🆕 <b>New pump.fun launch passed filters</b>\n"
-        f"Mint: <code>{e(mint)}</code>\n"
-        f"Dev: <code>{e(creator)}</code>\n"
-        f"Mint auth revoked: {m.mint_authority_revoked} | Freeze auth revoked: {m.freeze_authority_revoked}\n"
-        f"Top10 (ex. largest account): {m.top10_pct:.1f}% | Dev: {m.dev_pct:.1f}%\n"
-        f"Same-slot txs at creation: {m.same_slot_txs}\n"
-        f"Dev history: {e(m.dev_history)}\n"
-        f"{cm}"
-        f"https://pump.fun/coin/{e(mint)}\n\n{DISCLAIMER}"
-    )
-
-
-def update_text(mint: str, ok: bool, notes: list[str]) -> str:
-    head = "✅ Still clean after recheck" if ok else "🚨 Recheck FAILED"
-    body = "\n".join(f"- {html.escape(n)}" for n in notes) or "- no flags"
-    return f"{head}\nMint: <code>{html.escape(mint)}</code>\n{body}"
-
-
-def milestone_caption(symbol: str, mint: str, label: str, mult: float, entry: float, price: float, age_min: float) -> str:
-    e = html.escape
-    return (f"{'🚀' if label.startswith('x') else '🔻'} <b>{e(label)}</b> — ${e(symbol)} "
-            f"(<b>{mult:.2f}x</b> now)\n"
-            f"Entry ${entry:.10g} → ${price:.10g} after {age_min:.0f} min\n"
-            f"<code>{e(mint)}</code>")
-
-
-def final_caption(symbol: str, mint: str, best: float, last: float, hours: float) -> str:
-    e = html.escape
-    return (f"🏁 <b>Final</b> — ${e(symbol)} after {hours:g}h\n"
-            f"Best: {best:.2f}x | Last: {last:.2f}x\n<code>{e(mint)}</code>")
+def _yes(ok: bool) -> str:
+    return "retiré ✅" if ok else "NON retiré ❌"
 
 
 def _short(a: str) -> str:
     return f"{a[:4]}…{a[-4:]}"
 
 
-def wallet_alert_text(tier: str, t, address: str, stats: dict, balance_sol: float | None, snap: dict | None) -> str:
-    e = html.escape
-    icon = "🐋 Whale" if tier == "whale" else "🧠 Smart wallet"
-    verb = "BOUGHT 🟢" if t.side == "buy" else "SOLD 🔴"
+def _market_lines(snap: dict | None) -> list[str]:
+    if not snap:
+        return ["Pas encore indexé sur DexScreener : données de marché indisponibles pour l'instant."]
+    out = [f"Capitalisation : {usd(snap.get('market_cap'))} | Liquidité : {usd(snap.get('liquidity_usd'))}",
+           f"Volume : 5 min {usd(snap.get('volume_m5'))} | 1 h {usd(snap.get('volume_h1'))}"]
+    b5, s5 = snap.get("buys_m5"), snap.get("sells_m5")
+    if b5 is not None and s5 is not None:
+        out.append(f"Transactions (5 min) : {b5} achats / {s5} ventes")
+    c5, c1 = snap.get("price_change_m5"), snap.get("price_change_h1")
+    if c5 is not None or c1 is not None:
+        out.append(f"Variation du prix : 5 min {pct(c5, 0, True)} | 1 h {pct(c1, 0, True)}")
+    if snap.get("pair_age_s") is not None:
+        out.append(f"Âge de la paire : {duration(snap['pair_age_s'])}")
+    return out
+
+
+def _dev_lines(creator: str, m) -> list[str]:
+    out = [f"<a href=\"https://solscan.io/account/{E(creator)}\">{E(_short(creator))}</a>"]
+    d = m.dev_detail
+    if not d:
+        out.append(E(m.dev_history))
+        return out
+    age = "n/d" if d.get("oldest_seen_age_h") is None else duration(d["oldest_seen_age_h"] * 3600)
+    plus = " ou plus" if d.get("truncated") else ""
+    out.append(f"Lancements précédents : {d['prior_launches']} (sur ses {d['scanned_txs']} dernières transactions)")
+    out.append(f"Anciens tokens morts ou non listés : {d['dead_or_unlisted']} sur {d['sampled_mints']} relevés")
+    out.append(f"Nos suivis passés de ce développeur : {d['own_bad']} mauvais sur {d['own_prior']}")
+    out.append(f"Portefeuille vu depuis : {age}{plus}")
+    return out
+
+
+def alert_text(mint: str, creator: str, m, committee=None, snap: dict | None = None) -> str:
+    sym, name = (snap or {}).get("symbol"), (snap or {}).get("name")
+    title = f"<b>${E(str(sym))}</b> · {E(str(name))}" if sym else "<b>Token tout juste lancé</b>"
+    L = ["🆕 <b>Nouveau lancement pump.fun : filtres de sécurité OK</b>", title, f"<code>{E(mint)}</code>", "",
+         "📊 <b>Marché</b> (DexScreener)", *_market_lines(snap), "",
+         "🔐 <b>Sécurité</b>",
+         f"Droit de créer d'autres tokens (mint) : {_yes(m.mint_authority_revoked)}",
+         f"Droit de geler les comptes (freeze) : {_yes(m.freeze_authority_revoked)}",
+         f"Top 10 des holders (hors plus gros compte) : {pct(m.top10_pct, 1)}",
+         f"Part du développeur : {pct(m.dev_pct, 1)}",
+         f"Transactions dans le même bloc que la création : {m.same_slot_txs} (signal de bundlers/snipers)", "",
+         "👤 <b>Développeur</b>", *_dev_lines(creator, m)]
+    if committee is not None:
+        L += ["", f"🧠 <b>Comité IA : {E(committee.decision)}</b> (confiance {committee.confidence}/100)",
+              E(committee.summary)]
+        L += [f"✅ {E(x)}" for x in committee.reasons[:3]] + [f"⚠️ {E(x)}" for x in committee.risks[:3]]
+        if committee.downgrades:
+            L.append("Réserves du code : " + E("; ".join(committee.downgrades)))
+    missing = []
+    if not snap:
+        missing.append("données de marché")
+    if not m.dev_detail:
+        missing.append("historique du développeur")
+    if missing:
+        L += ["", "❔ Non vérifié : " + ", ".join(missing)]
+    links = [f"<a href=\"https://pump.fun/coin/{E(mint)}\">pump.fun</a>",
+             f"<a href=\"{E(dex_link(mint))}\">DexScreener</a>"]
+    links += [f"<a href=\"{E(u)}\">site</a>" for u in ((snap or {}).get("websites") or [])[:1]]
+    links += [f"<a href=\"{E(u)}\">réseau</a>" for u in ((snap or {}).get("socials") or [])[:2]]
+    L += ["", "🔗 " + " · ".join(links), "", DISCLAIMER]
+    return "\n".join(L)
+
+
+def update_text(mint: str, ok: bool, notes: list[str]) -> str:
+    head = "✅ Toujours propre après revérification" if ok else "🚨 Revérification ÉCHOUÉE"
+    body = "\n".join(f"- {E(x)}" for x in notes) or "- aucun signal d'alerte"
+    return f"{head}\n<code>{E(mint)}</code>\n{body}"
+
+
+def milestone_caption(symbol: str, mint: str, label: str, mult: float, entry: float, px: float,
+                      age_min: float, best: float | None = None) -> str:
+    up = label.startswith("x")
+    lab = label if up else label.replace("%", " %")
+    L = [f"{'🚀' if up else '🔻'} <b>{E(lab)}</b> — ${E(symbol)} (<b>{n(mult, 2)}x</b> actuellement)",
+         f"Entrée {price(entry)} → {price(px)} après {duration(age_min * 60)}"]
+    if best is not None and best > mult * 1.05:
+        L.append(f"Plus haut atteint : {n(best, 2)}x")
+    L.append(f"<code>{E(mint)}</code>")
+    return "\n".join(L)
+
+
+def final_caption(symbol: str, mint: str, best: float, last: float, hours: float) -> str:
+    return (f"🏁 <b>Bilan final</b> — ${E(symbol)} après {n(hours, 0)} h\n"
+            f"Plus haut : {n(best, 2)}x | Dernier : {n(last, 2)}x\n<code>{E(mint)}</code>")
+
+
+def wallet_alert_text(tier: str, t, address: str, stats: dict, balance_sol: float | None,
+                      snap: dict | None, vetted_at: float | None = None) -> str:
+    whale = tier == "whale"
+    icon = "🐋 Baleine vérifiée" if whale else "🧠 Wallet vérifié"
+    verb = "ACHAT 🟢" if t.side == "buy" else "VENTE 🔴"
     sym = (snap or {}).get("symbol") or "?"
-    lines = [f"{icon} {verb}",
-             f"<b>{t.sol:.2f} SOL</b> of ${e(str(sym))}",
-             f"Token: <code>{e(t.mint)}</code>"]
+    L = [f"{icon} — <b>{verb}</b>", f"<b>{n(t.sol, 2)} SOL</b> sur ${E(str(sym))}"]
+    if t.tokens > 0:
+        L.append(f"Prix moyen de cette transaction : {n(t.sol / t.tokens, 8)} SOL par token (approx.)")
+    L += [f"<code>{E(t.mint)}</code>", ""]
     if snap:
-        mc, liq = snap.get("market_cap"), snap.get("liquidity_usd")
-        lines.append(f"MC: {('$%.0f' % mc) if mc else 'n/a'} | Liq: {('$%.0f' % liq) if liq else 'n/a'}")
-    lines.append(f"Wallet: <a href=\"https://solscan.io/account/{e(address)}\">{e(_short(address))}</a>"
-                 + (f" | balance {balance_sol:,.0f} SOL" if balance_sol is not None else ""))
+        L += ["📊 <b>Marché maintenant</b>", *_market_lines(snap), ""]
+    bal = f" · solde {n(balance_sol, 0)} SOL" if balance_sol is not None else ""
+    L += [f"👛 <b>Wallet</b> <a href=\"https://solscan.io/account/{E(address)}\">{E(_short(address))}</a>{bal}",
+          ("Baleine : solde élevé et bilan vérifié." if whale else
+           "Wallet vérifié : bilan rentable sur la durée, comportement de trader humain.")]
     if stats:
-        lines.append(f"Track record (realized, SOL): {stats.get('realized_sol', 0):+.1f} | "
-                     f"win {stats.get('win_rate', 0):.0%} | {stats.get('closed_tokens', 0)} tokens | "
-                     f"{stats.get('span_days', 0):.0f}d")
-    lines.append("\nA wallet's move is information, not a recommendation: you enter after it, it may be exiting, "
-                 "and past results do not repeat. " + DISCLAIMER)
-    return "\n".join(lines)
+        best = stats.get("best_token_share")
+        L += ["", "📈 <b>Bilan réel</b> (gains réalisés, en SOL)",
+              f"Profit : {n(stats.get('realized_sol'), 1)} SOL | Rendement : {pct((stats.get('roi') or 0) * 100, 0, True)}",
+              f"Réussite : {pct(stats.get('win_rate', 0) * 100)} sur {stats.get('closed_tokens', 0)} tokens clôturés",
+              f"Historique analysé : {n(stats.get('span_days'), 0)} jours | "
+              f"{n(stats.get('trades_per_day'), 1)} trades par jour",
+              f"Durée de détention médiane : {duration(stats.get('median_hold_s'))}"]
+        if best is not None:
+            L.append(f"Son plus gros gain pèse {pct(best * 100)} de ses profits (pas un coup de chance unique)")
+        L.append(f"Swaps lisibles par notre analyse : {pct(stats.get('coverage', 0) * 100)}")
+        if stats.get("truncated"):
+            L.append("⚠️ Historique tronqué : le bilan couvre seulement la partie lue.")
+    if vetted_at:
+        L.append(f"Vérifié il y a {duration(time.time() - vetted_at)}")
+    L += ["", "Le mouvement d'un wallet est une information, pas une recommandation : tu entres après lui, "
+              "il peut être en train de sortir, et les résultats passés ne se répètent pas.", DISCLAIMER]
+    return "\n".join(L)

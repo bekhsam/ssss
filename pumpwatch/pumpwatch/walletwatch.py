@@ -42,9 +42,9 @@ async def check_wallet(cfg: Config, db: Db, rpc: Rpc, helius: Helius, prices: Pr
         if db.recent_alert(w.address, t.mint, t.side, time.time() - wc.cooldown_s):
             continue
         snap = await prices.snapshot(t.mint)
-        text = telegram.wallet_alert_text(w.tier or "smart", t, w.address, w.stats, w.balance_sol, snap)
-        buttons = telegram.keyboard([("📈 Chart", telegram.dex_link(t.mint)),
-                                     ("🔎 Tx", f"https://solscan.io/tx/{t.sig}")])
+        text = telegram.wallet_alert_text(w.tier or "smart", t, w.address, w.stats, w.balance_sol, snap, w.vetted_at)
+        buttons = telegram.keyboard([("📈 Graphique", telegram.dex_link(t.mint)),
+                                     ("🔎 Transaction", f"https://solscan.io/tx/{t.sig}")])
         msg_id = await tg.send(text, buttons=buttons)
         db.add_wallet_alert(w.address, t.mint, t.side, t.sol, (snap or {}).get("price_usd"), msg_id)
 

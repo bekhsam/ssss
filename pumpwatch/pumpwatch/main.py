@@ -93,8 +93,9 @@ async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: s
             track_shadow(cfg, db, launch, reject_source(decision),
                          f"{decision.decision}: {decision.summary}")
             return
-        msg_id = await tg.send(telegram.alert_text(launch.mint, launch.creator, m, decision),
-                               buttons=telegram.keyboard([("📈 Live chart", telegram.dex_link(launch.mint))]))
+        snap = await prices.snapshot(launch.mint)
+        msg_id = await tg.send(telegram.alert_text(launch.mint, launch.creator, m, decision, snap),
+                               buttons=telegram.keyboard([("📈 Graphique en direct", telegram.dex_link(launch.mint))]))
         db.add_call(launch.mint, launch.creator, msg_id)
         await asyncio.sleep(cfg.recheck_delay_s)
         m2 = await checks.gather(rpc, launch.mint, launch.creator, launch.slot, launch.signature)
