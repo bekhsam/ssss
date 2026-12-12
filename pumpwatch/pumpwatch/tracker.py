@@ -32,6 +32,13 @@ async def _step(cfg: Config, db: Db, prices: Prices, tg: telegram.Telegram, c: C
     hit = c.hit | set(events)
     db.update_progress(c.id, hit, best, mult)
 
+    if c.shadow:  # silent: measure only, never post
+        if "-90%" in events:
+            db.close_call(c.id, "rugged_or_dead")
+        elif now - c.posted_at >= cfg.track_hours * 3600:
+            db.close_call(c.id, "closed")
+        return
+
     first = telegram.post_link(cfg.channel_username, c.msg_id)
     buttons = telegram.keyboard([("↩ First announcement", first), ("📈 Live chart", telegram.dex_link(c.mint))])
     symbol = c.symbol or q.symbol
@@ -59,8 +66,12 @@ async def _step(cfg: Config, db: Db, prices: Prices, tg: telegram.Telegram, c: C
 
 
 async def run(cfg: Config, db: Db, prices: Prices, tg: telegram.Telegram) -> None:
+    last_poll: dict[int, float] = {}
     while True:
         for c in db.open_calls():
+            if c.shadow and time.time() - last_poll.get(c.id, 0.0) < cfg.shadow_poll_s:
+                continue
+            last_poll[c.id] = time.time()
             try:
                 await _step(cfg, db, prices, tg, c)
             except Exception:

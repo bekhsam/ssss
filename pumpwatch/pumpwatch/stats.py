@@ -24,7 +24,11 @@ def main() -> None:
     import json
     import os
     db = Db(os.environ.get("DB_PATH", "pumpwatch.db") or "pumpwatch.db")
-    out = summarize(db.all_calls())
+    calls = db.all_calls()
+    groups: dict[str, list] = {}
+    for c in calls:
+        groups.setdefault("posted" if not c.shadow else f"shadow_{c.source}", []).append(c)
+    out = {"groups": {k: summarize(v) for k, v in sorted(groups.items())}}
     out["committee_decisions"] = [{"decision": d, "count": n, "tokens_in": ti, "tokens_out": to}
                                   for d, n, ti, to in db.decision_summary()]
     print(json.dumps(out, indent=2))

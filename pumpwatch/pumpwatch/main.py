@@ -4,6 +4,7 @@ import asyncio
 import logging
 
 import json
+import random
 from dataclasses import asdict
 
 from . import checks, committee as cmt, config, scanner, telegram, tracker
@@ -14,6 +15,20 @@ from .prices import Prices
 from .rpc import Rpc
 
 log = logging.getLogger("main")
+
+
+def reject_source(d: cmt.Decision) -> str:
+    if "skipped" in d.downgrades:
+        return "budget_skip"
+    if "fail-closed on error" in d.downgrades:
+        return "committee_error"
+    return "committee"
+
+
+def track_shadow(cfg, db: Db, launch, source: str, reason: str) -> None:
+    if not cfg.shadow_enabled or db.count_open_shadow() >= cfg.shadow_max_open:
+        return
+    db.add_call(launch.mint, launch.creator, 0, shadow=True, source=source, reason=reason[:300])
 
 
 async def evaluate(cfg, committee: cmt.Committee | None, budget: Budget, prices: Prices, db: Db,
@@ -55,10 +70,14 @@ async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: s
         v = checks.evaluate(m, cfg)
         if not v.passed:
             log.info("reject %s: %s", launch.mint, "; ".join(v.reasons))
+            if random.random() < cfg.shadow_filter_sample:
+                track_shadow(cfg, db, launch, "filters", "; ".join(v.reasons))
             return
         decision = await evaluate(cfg, committee, budget, prices, db, launch, m)
         if decision is not None and decision.decision != "GO":
             log.info("not posting %s: committee %s", launch.mint, decision.decision)
+            track_shadow(cfg, db, launch, reject_source(decision),
+                         f"{decision.decision}: {decision.summary}")
             return
         msg_id = await tg.send(telegram.alert_text(launch.mint, launch.creator, m, decision),
                                buttons=telegram.keyboard([("📈 Live chart", telegram.dex_link(launch.mint))]))

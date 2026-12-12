@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS calls(
   posted_at REAL NOT NULL, msg_id INTEGER NOT NULL, symbol TEXT,
   entry_price REAL, entry_at REAL,
   status TEXT NOT NULL DEFAULT 'open', hit TEXT NOT NULL DEFAULT '',
-  best_mult REAL NOT NULL DEFAULT 0, last_mult REAL, closed_at REAL);
+  best_mult REAL NOT NULL DEFAULT 0, last_mult REAL, closed_at REAL,
+  shadow INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'posted', reason TEXT);
 CREATE TABLE IF NOT EXISTS samples(call_id INTEGER NOT NULL, ts REAL NOT NULL, price REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS decisions(
   id INTEGER PRIMARY KEY, mint TEXT NOT NULL, ts REAL NOT NULL, attempt INTEGER NOT NULL,
@@ -34,28 +35,42 @@ class Call:
     hit: set[str]
     best_mult: float
     last_mult: float | None
+    shadow: bool = False   # True = rejected token tracked silently, never posted (msg_id is 0)
+    source: str = "posted"  # posted | committee | committee_error | budget_skip | filters
+    reason: str | None = None
 
 
-_COLS = "id,mint,creator,posted_at,msg_id,symbol,entry_price,entry_at,status,hit,best_mult,last_mult"
+_COLS = "id,mint,creator,posted_at,msg_id,symbol,entry_price,entry_at,status,hit,best_mult,last_mult,shadow,source,reason"
 
 
 def _row(r) -> Call:
     return Call(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8],
-                set(filter(None, r[9].split(","))), r[10], r[11])
+                set(filter(None, r[9].split(","))), r[10], r[11], bool(r[12]), r[13], r[14])
 
 
 class Db:
     def __init__(self, path: str) -> None:
         self._c = sqlite3.connect(path)
         self._c.executescript(SCHEMA)
+        have = {r[1] for r in self._c.execute("PRAGMA table_info(calls)")}
+        for col, ddl in (("shadow", "shadow INTEGER NOT NULL DEFAULT 0"),
+                         ("source", "source TEXT NOT NULL DEFAULT 'posted'"), ("reason", "reason TEXT")):
+            if col not in have:
+                self._c.execute(f"ALTER TABLE calls ADD COLUMN {ddl}")
+        self._c.commit()
 
     def close(self) -> None:
         self._c.close()
 
-    def add_call(self, mint: str, creator: str, msg_id: int) -> None:
-        self._c.execute("INSERT OR IGNORE INTO calls(mint,creator,posted_at,msg_id) VALUES(?,?,?,?)",
-                        (mint, creator, time.time(), msg_id))
+    def add_call(self, mint: str, creator: str, msg_id: int, shadow: bool = False,
+                 source: str = "posted", reason: str | None = None) -> None:
+        self._c.execute("INSERT OR IGNORE INTO calls(mint,creator,posted_at,msg_id,shadow,source,reason)"
+                        " VALUES(?,?,?,?,?,?,?)",
+                        (mint, creator, time.time(), msg_id, int(shadow), source, reason))
         self._c.commit()
+
+    def count_open_shadow(self) -> int:
+        return self._c.execute("SELECT COUNT(*) FROM calls WHERE status='open' AND shadow=1").fetchone()[0]
 
     def open_calls(self) -> list[Call]:
         cur = self._c.execute(f"SELECT {_COLS} FROM calls WHERE status='open'")

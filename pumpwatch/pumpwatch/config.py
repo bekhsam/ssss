@@ -54,6 +54,10 @@ class Config:
     committee_max_per_hour: int
     daily_token_budget: int
     watch_recheck_s: float
+    shadow_enabled: bool
+    shadow_filter_sample: float
+    shadow_max_open: int
+    shadow_poll_s: float
 
 
 def load() -> Config:
@@ -87,4 +91,8 @@ def load() -> Config:
         committee_max_per_hour=int(_num("COMMITTEE_MAX_PER_HOUR", "30")),
         daily_token_budget=int(_num("DAILY_TOKEN_BUDGET", "3000000")),
         watch_recheck_s=_num("WATCH_RECHECK_S", "180"),
+        shadow_enabled=os.environ.get("SHADOW_TRACK", "1") == "1",
+        shadow_filter_sample=max(0.0, min(1.0, _num("SHADOW_FILTER_SAMPLE", "0.1"))),
+        shadow_max_open=int(_num("SHADOW_MAX_OPEN", "100")),
+        shadow_poll_s=_num("SHADOW_POLL_S", "60"),
     )
