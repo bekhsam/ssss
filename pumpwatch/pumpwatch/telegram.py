@@ -109,7 +109,16 @@ def _dev_lines(creator: str, m) -> list[str]:
     return out
 
 
-def alert_text(mint: str, creator: str, m, committee=None, snap: dict | None = None) -> str:
+def _rep_line(rep) -> str | None:
+    if rep is None or rep.label == "neutral":
+        return None
+    if rep.label == "good":
+        return (f"⭐ Créateur à bon historique : {rep.tokens} tokens suivis, {rep.wins} à x2 ou plus, {rep.rugs} rug"
+                + (f" — {E(rep.note)}" if rep.note and rep.pinned else ""))
+    return f"🚫 Créateur sur liste noire : {rep.rugs} rug(s)"
+
+
+def alert_text(mint: str, creator: str, m, committee=None, snap: dict | None = None, rep=None) -> str:
     sym, name = (snap or {}).get("symbol"), (snap or {}).get("name")
     title = f"<b>${E(str(sym))}</b> · {E(str(name))}" if sym else "<b>Token tout juste lancé</b>"
     L = ["🆕 <b>Nouveau lancement pump.fun : filtres de sécurité OK</b>", title, f"<code>{E(mint)}</code>", "",
@@ -120,7 +129,7 @@ def alert_text(mint: str, creator: str, m, committee=None, snap: dict | None = N
          f"Top 10 des holders (hors plus gros compte) : {pct(m.top10_pct, 1)}",
          f"Part du développeur : {pct(m.dev_pct, 1)}",
          f"Transactions dans le même bloc que la création : {m.same_slot_txs} (signal de bundlers/snipers)", "",
-         "👤 <b>Développeur</b>", *_dev_lines(creator, m)]
+         "👤 <b>Développeur</b>", *_dev_lines(creator, m), *([_rep_line(rep)] if _rep_line(rep) else [])]
     if committee is not None:
         L += ["", f"🧠 <b>Comité IA : {E(committee.decision)}</b> (confiance {committee.confidence}/100)",
               E(committee.summary)]
@@ -199,3 +208,17 @@ def wallet_alert_text(tier: str, t, address: str, stats: dict, balance_sol: floa
     L += ["", "Le mouvement d'un wallet est une information, pas une recommandation : tu entres après lui, "
               "il peut être en train de sortir, et les résultats passés ne se répètent pas.", DISCLAIMER]
     return "\n".join(L)
+
+
+def good_creator_alarm_text(mint: str, creator: str, rep) -> str:
+    best = f" | meilleur x{rep.best_mult:.1f}".replace(".", ",") if rep.best_mult else ""
+    note = f"\nNote : {E(rep.note)}" if rep.note else ""
+    return ("\n".join([
+        "🔔 <b>Créateur à bon historique : nouveau lancement</b>",
+        f"Créateur : <a href=\"https://solscan.io/account/{E(creator)}\">{E(_short(creator))}</a>",
+        f"Token : <code>{E(mint)}</code>",
+        f"Son bilan chez nous : {rep.tokens} tokens suivis | {rep.wins} à x2 ou plus | {rep.rugs} rug{best}",
+    ]) + note + "\n\n⏳ <b>Pas encore passé par les filtres de sécurité.</b> Un bon historique ne garantit rien : "
+        "attends l'analyse complète ou fais tes propres vérifications.\n"
+        f"🔗 <a href=\"https://pump.fun/coin/{E(mint)}\">pump.fun</a> · <a href=\"{E(dex_link(mint))}\">DexScreener</a>"
+        f"\n\n{DISCLAIMER}")

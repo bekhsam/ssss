@@ -1,6 +1,6 @@
 # pumpwatch — installation pas à pas (serveur Vultr, Ubuntu 24.04)
 
-> État honnête : le code a 45 tests unitaires qui passent, mais il n'a **jamais tourné sur de vraies données**
+> État honnête : le code a 51 tests unitaires qui passent, mais il n'a **jamais tourné sur de vraies données**
 > (Solana, Telegram, Helius, DexScreener). Fais le premier lancement sur un **canal de test privé**.
 
 ## 0. Ce qu'il te faut avant de commencer
@@ -48,7 +48,7 @@ su - pumpwatch
 cd /opt/ssss/pumpwatch
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pytest -q          # doit afficher: 45 passed
+.venv/bin/python -m pytest -q          # doit afficher: 51 passed
 ```
 
 ## 5. Remplir le fichier `.env`
@@ -88,6 +88,18 @@ va à la section « Dépannage ».
 ```
 `add` affiche si le wallet est `ACTIVE` ou `REJECTED` avec la raison. Compare son profit et sa réussite avec ce que tu vois sur Solscan ou GMGN.
 `discover` ne trouve quelque chose qu'après que tes tokens suivis aient fait x5 ou plus (il faut quelques jours de données).
+
+## 8 bis. Historique des créateurs (liste noire et bons créateurs)
+```
+.venv/bin/python -m pumpwatch.creators good ADRESSE_CREATEUR --note "grand projet connu"   # alarme à chaque nouveau lancement
+.venv/bin/python -m pumpwatch.creators bad ADRESSE_CREATEUR --note "a déjà rug"            # bloqué avant toute analyse
+.venv/bin/python -m pumpwatch.creators neutral ADRESSE_CREATEUR                            # retire un créateur de ta liste
+.venv/bin/python -m pumpwatch.creators show ADRESSE_CREATEUR
+.venv/bin/python -m pumpwatch.creators list
+```
+Ce que tu fixes à la main n'est jamais modifié par les règles automatiques. Le bot ajoute aussi tout seul :
+les créateurs de tokens qu'il a suivis et qui sont morts (liste noire), ceux refusés par l'historique on-chain
+(lanceur en série, anciens tokens morts), et les créateurs dont les tokens suivis font x2 ou plus (bons créateurs).
 
 ## 9. Lancer en permanence (service)
 Reviens en `root` (`exit`), puis :

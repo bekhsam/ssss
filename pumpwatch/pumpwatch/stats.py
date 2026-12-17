@@ -29,6 +29,9 @@ def main() -> None:
     for c in calls:
         groups.setdefault("posted" if not c.shadow else f"shadow_{c.source}", []).append(c)
     out = {"groups": {k: summarize(v) for k, v in sorted(groups.items())}}
+    cr = db.creators()
+    out["creators"] = {"bad": sum(1 for c in cr if c.label == "bad"), "good": sum(1 for c in cr if c.label == "good"),
+                       "launches_blocked": sum(c.seen_launches for c in cr if c.label == "bad")}
     out["committee_decisions"] = [{"decision": d, "count": n, "tokens_in": ti, "tokens_out": to}
                                   for d, n, ti, to in db.decision_summary()]
     print(json.dumps(out, indent=2))

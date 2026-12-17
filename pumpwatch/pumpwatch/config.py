@@ -68,6 +68,27 @@ class WalletCfg:
     discover_max_sig_calls: int
 
 
+@dataclass(frozen=True)
+class CreatorCfg:
+    enabled: bool
+    bad_min_rugs: int
+    good_min_tokens: int
+    good_min_win_ratio: float
+    good_alarm: bool
+    auto_blacklist_onchain: bool
+    rebuild_min: float
+
+
+def load_creator_cfg() -> CreatorCfg:
+    return CreatorCfg(
+        enabled=os.environ.get("CREATOR_REPUTATION", "1") == "1",
+        bad_min_rugs=int(_num("BAD_MIN_RUGS", "1")), good_min_tokens=int(_num("GOOD_MIN_TOKENS", "2")),
+        good_min_win_ratio=_num("GOOD_MIN_WIN_RATIO", "0.6"),
+        good_alarm=os.environ.get("GOOD_CREATOR_ALARM", "1") == "1",
+        auto_blacklist_onchain=os.environ.get("AUTO_BLACKLIST_ONCHAIN", "1") == "1",
+        rebuild_min=_num("CREATOR_REBUILD_MIN", "60"))
+
+
 def helius_key(rpc_http: str) -> str:
     """Explicit HELIUS_API_KEY, else the api-key query parameter of the RPC URL, else "" (unset)."""
     from urllib.parse import parse_qs, urlparse
@@ -130,6 +151,7 @@ class Config:
     daily_token_budget: int
     watch_recheck_s: float
     wallet: WalletCfg
+    creator: CreatorCfg
     shadow_enabled: bool
     shadow_filter_sample: float
     shadow_max_open: int
@@ -177,6 +199,7 @@ def load() -> Config:
         committee_max_per_hour=int(_num("COMMITTEE_MAX_PER_HOUR", "30")),
         daily_token_budget=int(_num("DAILY_TOKEN_BUDGET", "3000000")),
         watch_recheck_s=_num("WATCH_RECHECK_S", "180"),
+        creator=load_creator_cfg(),
         wallet=load_wallet_cfg(os.environ.get("SOLANA_RPC_HTTP", ""), os.environ.get("TELEGRAM_CHAT_ID", "")),
         shadow_enabled=os.environ.get("SHADOW_TRACK", "1") == "1",
         shadow_filter_sample=max(0.0, min(1.0, _num("SHADOW_FILTER_SAMPLE", "0.1"))),

@@ -7,7 +7,7 @@ import json
 import random
 from dataclasses import asdict
 
-from . import checks, committee as cmt, config, devhistory, scanner, telegram, tracker, walletwatch
+from . import checks, committee as cmt, config, devhistory, reputation, scanner, telegram, tracker, walletwatch
 from .helius import Helius
 from .budget import Budget
 from .llm import Claude
@@ -66,6 +66,15 @@ async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: s
         if not launch or launch.mint in seen:
             return
         seen.add(launch.mint)
+        rep = db.get_creator(launch.creator) if cfg.creator.enabled else None
+        action = reputation.gate(rep, cfg.creator)
+        if action == "block":
+            db.touch_creator(launch.creator)
+            log.info("blocked %s: creator %s is blacklisted", launch.mint, launch.creator)
+            return
+        if action == "alarm":
+            db.touch_creator(launch.creator)
+            await tg.send(telegram.good_creator_alarm_text(launch.mint, launch.creator, rep))
         await asyncio.sleep(cfg.initial_delay_s)
         m = await checks.gather(rpc, launch.mint, launch.creator, launch.slot, launch.signature)
         extra: list[str] = []
@@ -81,6 +90,9 @@ async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: s
                     extra = ["dev history check failed"]
         v = checks.evaluate(m, cfg)
         v.reasons += extra
+        bl = reputation.blacklist_reasons(extra)
+        if cfg.creator.enabled and cfg.creator.auto_blacklist_onchain and bl:
+            db.set_creator(launch.creator, "bad", "onchain", "; ".join(bl)[:300], False)
         v.passed = not v.reasons
         if not v.passed:
             log.info("reject %s: %s", launch.mint, "; ".join(v.reasons))
@@ -94,7 +106,7 @@ async def handle(sig: str, cfg, rpc: Rpc, tg: telegram.Telegram, db: Db, seen: s
                          f"{decision.decision}: {decision.summary}")
             return
         snap = await prices.snapshot(launch.mint)
-        msg_id = await tg.send(telegram.alert_text(launch.mint, launch.creator, m, decision, snap),
+        msg_id = await tg.send(telegram.alert_text(launch.mint, launch.creator, m, decision, snap, rep),
                                buttons=telegram.keyboard([("📈 Graphique en direct", telegram.dex_link(launch.mint))]))
         db.add_call(launch.mint, launch.creator, msg_id)
         await asyncio.sleep(cfg.recheck_delay_s)
@@ -122,6 +134,7 @@ async def run() -> None:
     tasks: set[asyncio.Task] = set()
     producer = asyncio.create_task(scanner.stream_creates(cfg, q))
     track = asyncio.create_task(tracker.run(cfg, db, prices, tg))
+    reptask = asyncio.create_task(reputation.rebuild_loop(db, cfg.creator)) if cfg.creator.enabled else None
     helius = wtg = wtask = None
     if cfg.wallet.enabled and cfg.wallet.helius_key:
         helius = Helius(cfg.wallet.helius_key)
@@ -138,6 +151,8 @@ async def run() -> None:
     finally:
         producer.cancel()
         track.cancel()
+        if reptask:
+            reptask.cancel()
         if wtask:
             wtask.cancel()
         for t in tasks:

@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS wallets(
 CREATE TABLE IF NOT EXISTS wallet_alerts(
   id INTEGER PRIMARY KEY, wallet TEXT NOT NULL, mint TEXT NOT NULL, side TEXT NOT NULL, ts REAL NOT NULL,
   sol REAL NOT NULL, price_usd REAL, msg_id INTEGER);
+CREATE TABLE IF NOT EXISTS creators(
+  address TEXT PRIMARY KEY, label TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, source TEXT, note TEXT,
+  tokens INTEGER NOT NULL DEFAULT 0, rugs INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+  best_mult REAL, first_seen REAL, last_seen REAL, seen_launches INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS samples_call ON samples(call_id, ts);
 """
 
@@ -64,6 +68,23 @@ _WCOLS = "address,status,tier,source,stats,balance_sol,vetted_at,last_sig"
 
 def _wrow(r) -> Wallet:
     return Wallet(r[0], r[1], r[2], r[3], json.loads(r[4] or "{}"), r[5], r[6], r[7])
+
+
+@dataclass
+class Creator:
+    address: str
+    label: str            # bad | good | neutral
+    pinned: bool          # True = set by hand: automatic rules never change it
+    source: str | None    # manual | outcomes | onchain
+    note: str | None
+    tokens: int
+    rugs: int
+    wins: int
+    best_mult: float | None
+    seen_launches: int
+
+
+_CCOLS = "address,label,pinned,source,note,tokens,rugs,wins,best_mult,seen_launches"
 
 
 _COLS = "id,mint,creator,posted_at,msg_id,symbol,entry_price,entry_at,status,hit,best_mult,last_mult,shadow,source,reason"
@@ -177,3 +198,44 @@ class Db:
     def recent_alert(self, wallet: str, mint: str, side: str, since: float) -> bool:
         return self._c.execute("SELECT 1 FROM wallet_alerts WHERE wallet=? AND mint=? AND side=? AND ts>=?",
                                (wallet, mint, side, since)).fetchone() is not None
+
+    # ---- creator reputation ----
+    def get_creator(self, address: str) -> Creator | None:
+        r = self._c.execute(f"SELECT {_CCOLS} FROM creators WHERE address=?", (address,)).fetchone()
+        return Creator(r[0], r[1], bool(r[2]), r[3], r[4], r[5], r[6], r[7], r[8], r[9]) if r else None
+
+    def creators(self, label: str | None = None) -> list[Creator]:
+        q = f"SELECT {_CCOLS} FROM creators" + (" WHERE label=?" if label else "")
+        return [Creator(r[0], r[1], bool(r[2]), r[3], r[4], r[5], r[6], r[7], r[8], r[9])
+                for r in self._c.execute(q, (label,) if label else ())]
+
+    def set_creator(self, address: str, label: str, source: str, note: str | None, pinned: bool,
+                    stats: tuple[int, int, int, float | None] | None = None) -> None:
+        """Automatic writes (pinned=False) never overwrite a pinned row."""
+        t, r, w, b = stats if stats else (0, 0, 0, None)
+        now = time.time()
+        self._c.execute(
+            "INSERT INTO creators(address,label,pinned,source,note,tokens,rugs,wins,best_mult,first_seen,last_seen)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(address) DO UPDATE SET label=excluded.label,"
+            " pinned=excluded.pinned, source=excluded.source, note=COALESCE(excluded.note, note),"
+            " tokens=CASE WHEN ?=1 THEN tokens ELSE excluded.tokens END,"
+            " rugs=CASE WHEN ?=1 THEN rugs ELSE excluded.rugs END,"
+            " wins=CASE WHEN ?=1 THEN wins ELSE excluded.wins END,"
+            " best_mult=CASE WHEN ?=1 THEN best_mult ELSE excluded.best_mult END"
+            " WHERE creators.pinned=0 OR excluded.pinned=1",
+            (address, label, int(pinned), source, note, t, r, w, b, now, now,
+             int(stats is None), int(stats is None), int(stats is None), int(stats is None)))
+        self._c.commit()
+
+    def touch_creator(self, address: str) -> None:
+        self._c.execute("UPDATE creators SET seen_launches=seen_launches+1, last_seen=? WHERE address=?",
+                        (time.time(), address))
+        self._c.commit()
+
+    def creator_outcomes(self) -> list[tuple[str, int, int, int, float | None]]:
+        """(creator, tokens measured, rugs, wins x2+, best multiple) from our own tracking, posted and shadow."""
+        return list(self._c.execute(
+            "SELECT creator, COUNT(*),"
+            " SUM(CASE WHEN status='rugged_or_dead' OR (last_mult IS NOT NULL AND last_mult<=0.1) THEN 1 ELSE 0 END),"
+            " SUM(CASE WHEN best_mult>=2 THEN 1 ELSE 0 END), MAX(best_mult)"
+            " FROM calls WHERE entry_price IS NOT NULL GROUP BY creator"))
