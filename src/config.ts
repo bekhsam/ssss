@@ -50,7 +50,5 @@ export function getConfig(): Config {
   return cachedConfig;
 }
 
-// For lazy-loading in runtime
-export const config = new Proxy({} as Config, {
-  get: () => getConfig(),
-});
+// Lazy-load: call getConfig() at runtime, not at module load
+// This allows tests to set env vars before config is initialized

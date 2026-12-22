@@ -11,6 +11,16 @@ describe("Token Detector", () => {
     expect(isSafeMint(metadata)).toBe(false);
   });
 
+  test("rejects token with missing mint authority", () => {
+    const metadata: any = {
+      mint: "TokenXYZ",
+      mint_authority: undefined,
+      freeze_authority: "burnt",
+      extensions: [],
+    };
+    expect(isSafeMint(metadata)).toBe(false);
+  });
+
   test("rejects token with active freeze authority", () => {
     const metadata: any = {
       mint: "TokenXYZ",
