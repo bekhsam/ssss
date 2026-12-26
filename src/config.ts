@@ -30,11 +30,22 @@ function loadConfig(): Config {
     },
     trading: {
       positionSize: 0.1,
+      maxWallets: 5,
+      maxWalletsToTrack: 5,
     },
     risk: {
       maxDailyLoss: 0.5,
       maxPositions: 3,
       stopLossPct: -20,
+    },
+    telegram: {
+      botToken: process.env.TELEGRAM_BOT_TOKEN,
+      chatId: process.env.TELEGRAM_CHAT_ID,
+    },
+    persistence: {
+      dataDir: process.env.DATA_DIR || "./data",
+      positionsFile: "positions.json",
+      walletMemoryFile: "wallet-memory.json",
     },
   };
 }

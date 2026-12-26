@@ -34,10 +34,21 @@ export interface Config {
   };
   trading: {
     positionSize: number;
+    maxWallets: number;
+    maxWalletsToTrack: number;
   };
   risk: {
     maxDailyLoss: number;
     maxPositions: number;
     stopLossPct: number;
+  };
+  telegram?: {
+    botToken?: string;
+    chatId?: string;
+  };
+  persistence?: {
+    dataDir: string;
+    positionsFile: string;
+    walletMemoryFile: string;
   };
 }
