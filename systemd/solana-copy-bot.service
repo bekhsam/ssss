@@ -1,0 +1,16 @@
+[Unit]
+Description=Solana Copy Trading Bot
+After=network.target
+
+[Service]
+Type=simple
+User=bot
+WorkingDirectory=/opt/solana-copy-bot
+Environment="PATH=/usr/local/bin:/usr/bin"
+EnvironmentFile=/opt/solana-copy-bot/.env
+ExecStart=/usr/bin/node /opt/solana-copy-bot/dist/index.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
