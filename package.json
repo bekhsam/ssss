@@ -1,7 +1,6 @@
 {
   "name": "solana-copy-bot",
   "version": "1.0.0",
-  "type": "module",
   "dependencies": {
     "@solana/web3.js": "^1.87.0",
     "axios": "^1.6.0",

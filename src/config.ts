@@ -50,8 +50,6 @@ function loadConfig(): Config {
   };
 }
 
-export { loadConfig };
-
 let cachedConfig: Config | null = null;
 
 export function getConfig(): Config {
@@ -60,6 +58,3 @@ export function getConfig(): Config {
   }
   return cachedConfig;
 }
-
-// Lazy-load: call getConfig() at runtime, not at module load
-// This allows tests to set env vars before config is initialized
