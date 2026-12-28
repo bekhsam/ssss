@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "installedAt": "2026-12-28T01:23:30.332Z",
+  "files": {
+    "/home/user/ssss/.claude/settings.json": {
+      "plugins": [
+        "ruflo-mods@ruflo",
+        "ruflo-swarm@ruflo",
+        "ruflo-console@ruflo",
+        "ruflo-protector@ruflo"
+      ],
+      "marketplace": true,
+      "env": true,
+      "claudeInstalled": [
+        "ruflo-mods@ruflo",
+        "ruflo-swarm@ruflo",
+        "ruflo-console@ruflo",
+        "ruflo-protector@ruflo"
+      ]
+    }
+  }
+}
