@@ -15,3 +15,9 @@ livrable/
 .claude-flow/data/
 .claude-flow/logs/
 .claude-flow/sessions/
+.claude-flow/mods/
+.claude-flow/policy/
+.claude-flow/protector-mod/
+.claude-flow/harness-active-policy.json
+.claude/proven-config.json
+.claude/.proven-config-version
