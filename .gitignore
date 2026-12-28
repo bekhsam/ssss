@@ -19,5 +19,6 @@ livrable/
 .claude-flow/policy/
 .claude-flow/protector-mod/
 .claude-flow/harness-active-policy.json
+.claude-flow/cost/
 .claude/proven-config.json
 .claude/.proven-config-version
